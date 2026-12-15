@@ -1,24 +1,25 @@
-# ===== Sorties générées par l'outil (ne pas versionner) =====
+# ===== Builds (ne jamais versionner les binaires : utiliser les Releases GitHub) =====
+build/
+dist/
+*.exe
+*.spec.bak
+
+# ===== Sorties =====
 export_pdf/
 export_latex/
-
-# ===== Résidus LaTeX (au cas où une compilation manuelle en laisse) =====
-*.aux
-*.log
-*.out
-*.toc
-*.fls
-*.fdb_latexmk
-*.synctex.gz
+*.pdf
+!exemples/*.pdf
 
 # ===== Python =====
 __pycache__/
-*.pyc
-*.pyo
+*.py[cod]
+.pytest_cache/
 .venv/
 venv/
+*.egg-info/
 
 # ===== Éditeurs / OS =====
 .vscode/
+.idea/
 .DS_Store
 Thumbs.db

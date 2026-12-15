@@ -1,0 +1,74 @@
+{
+  "_note": "Couleurs écran indicatives (sRGB). Les références RAL / nuances officielles sont celles des normes ISO 20560-1:2024 et NF X08-100 : faites-les valider par votre service HSE et ajustez ce fichier si besoin (une copie modifiée placée dans le dossier utilisateur est prioritaire).",
+
+  "groupes": {
+    "eau":                 "Eau (brute, adoucie, déminéralisée, osmosée...)",
+    "vapeur":              "Vapeur d'eau / condensats chauds",
+    "air":                 "Air comprimé / air de service",
+    "gaz":                 "Gaz ininflammables (N₂, CO₂, Ar...)",
+    "gaz_inflammable":     "Gaz inflammables (H₂, CH₄, propane...)",
+    "acide":               "Acides",
+    "base":                "Bases / alcalis",
+    "liquide_inflammable": "Liquides inflammables (solvants, alcools)",
+    "huile":               "Huiles / combustibles liquides",
+    "autre_liquide":       "Autres liquides",
+    "extinction":          "Fluides d'extinction incendie"
+  },
+
+  "referentiels": {
+    "iso20560": {
+      "nom": "ISO 20560-1:2024 (international)",
+      "description": "Zone d'identification à la couleur du groupe + zone de sécurité jaune portant les pictogrammes GHS/CLP, côté opposé au sens d'écoulement.",
+      "zone_securite": "#F9A800",
+      "contour": "#000000",
+      "contour_mm": 0.3,
+      "separateur": true,
+      "couleurs": {
+        "eau":                 {"couleur": "#237F52", "ref": "vert (≈ RAL 6032)"},
+        "vapeur":              {"couleur": "#969992", "ref": "gris (≈ RAL 7004) — à confirmer"},
+        "air":                 {"couleur": "#154889", "ref": "bleu (≈ RAL 5005)"},
+        "gaz":                 {"couleur": "#969992", "ref": "gris (≈ RAL 7004)"},
+        "gaz_inflammable":     {"couleur": "#969992", "ref": "gris (≈ RAL 7004)"},
+        "acide":               {"couleur": "#D05D28", "ref": "orange (≈ RAL 2010)"},
+        "base":                {"couleur": "#924E7D", "ref": "violet (≈ RAL 4008)"},
+        "liquide_inflammable": {"couleur": "#282828", "ref": "noir (≈ RAL 9004)"},
+        "huile":               {"couleur": "#282828", "ref": "noir (≈ RAL 9004)"},
+        "autre_liquide":       {"couleur": "#282828", "ref": "noir (≈ RAL 9004)"},
+        "extinction":          {"couleur": "#A52019", "ref": "rouge (≈ RAL 3001)"}
+      }
+    },
+
+    "nfx08100": {
+      "nom": "NF X08-100 (France — couleurs de fond)",
+      "description": "Couleur de fond selon la famille de fluide (fiche INRS ED 88). Pictogrammes sur fond blanc.",
+      "zone_securite": "#FFFFFF",
+      "contour": "#000000",
+      "contour_mm": 0.3,
+      "separateur": true,
+      "couleurs": {
+        "eau":                 {"couleur": "#6E9F3A", "ref": "vert-jaune"},
+        "vapeur":              {"couleur": "#A5A8A6", "ref": "gris clair (alu)"},
+        "air":                 {"couleur": "#6FA6D6", "ref": "bleu clair"},
+        "gaz":                 {"couleur": "#F0A01E", "ref": "jaune-orangé moyen"},
+        "gaz_inflammable":     {"couleur": "#F0A01E", "ref": "jaune-orangé moyen"},
+        "acide":               {"couleur": "#A98BC4", "ref": "violet pâle"},
+        "base":                {"couleur": "#A98BC4", "ref": "violet pâle"},
+        "liquide_inflammable": {"couleur": "#1E1E1E", "ref": "noir (autres liquides)"},
+        "huile":               {"couleur": "#9C6B47", "ref": "marron clair"},
+        "autre_liquide":       {"couleur": "#1E1E1E", "ref": "noir"},
+        "extinction":          {"couleur": "#E2502C", "ref": "rouge-orangé vif"}
+      }
+    },
+
+    "mono": {
+      "nom": "Monochrome (impression noir & blanc)",
+      "description": "Style historique de l'outil : fond blanc, texte et contour noirs.",
+      "zone_securite": "#FFFFFF",
+      "contour": "#000000",
+      "contour_mm": null,
+      "contour_ratio": 0.045,
+      "separateur": false,
+      "couleurs": {}
+    }
+  }
+}

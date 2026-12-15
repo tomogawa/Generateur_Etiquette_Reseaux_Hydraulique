@@ -1,0 +1,707 @@
+"""Tests automatiques : ``python -m pytest``"""
+from pathlib import Path
+
+import pytest
+
+from etiquettes.lot import ecrire_csv, lire_csv
+from etiquettes.mise_en_page import Image, Texte, couleur_texte, decouper_formule, mettre_en_page
+from etiquettes.modele import PICTOS, Etiquette, charger_catalogue, charger_referentiels, normaliser_picto
+from etiquettes.rendu_image import exporter_png
+from etiquettes.rendu_pdf import generer_pdf_unitaire, generer_planche
+
+
+# --- Formules ---------------------------------------------------------------
+@pytest.mark.parametrize("formule, attendu", [
+    ("H2SO4", [("H", "n"), ("2", "ind"), ("SO", "n"), ("4", "ind")]),
+    ("Al2(SO4)3", [("Al", "n"), ("2", "ind"), ("(SO", "n"), ("4", "ind"), (")", "n"), ("3", "ind")]),
+    ("2H2O", [("2H", "n"), ("2", "ind"), ("O", "n")]),
+    ("CuSO4·5H2O", [("CuSO", "n"), ("4", "ind"), ("·5H", "n"), ("2", "ind"), ("O", "n")]),
+    ("H₂O", [("H", "n"), ("2", "ind"), ("O", "n")]),
+    ("SO4^2-", [("SO", "n"), ("4", "ind"), ("2-", "exp")]),
+    ("C12H22O11", [("C", "n"), ("12", "ind"), ("H", "n"), ("22", "ind"), ("O", "n"), ("11", "ind")]),
+])
+def test_formules(formule, attendu):
+    assert decouper_formule(formule) == attendu
+
+
+# --- Pictogrammes -----------------------------------------------------------
+@pytest.mark.parametrize("entree, nom", [
+    ("GHS05", "corrosif"), ("ghs5", "corrosif"), ("SGH07", "nocif-irritant"),
+    ("irritant", "nocif-irritant"), ("Danger pour la santé", "danger-grave-pour-la-sante"), ("aucun", ""),
+])
+def test_normaliser_picto(entree, nom):
+    assert normaliser_picto(entree) == nom
+
+
+def test_picto_inconnu():
+    with pytest.raises(ValueError):
+        normaliser_picto("GHS99")
+
+
+def test_fichiers_pictos_presents():
+    from etiquettes.modele import PICTOS_DIR
+    for nom in PICTOS:
+        assert (PICTOS_DIR / f"{nom}.png").exists(), nom
+
+
+# --- Données ----------------------------------------------------------------
+def test_catalogue_coherent():
+    refs = charger_referentiels()
+    for p in charger_catalogue():
+        assert p["groupe"] in refs["groupes"], p
+        for picto in p["pictos"]:
+            assert picto in PICTOS, p
+
+
+def test_referentiels_couvrent_tous_les_groupes():
+    refs = charger_referentiels()
+    for cle, ref in refs["referentiels"].items():
+        if ref["couleurs"]:
+            assert set(ref["couleurs"]) == set(refs["groupes"]), cle
+
+
+# --- Mise en page -------------------------------------------------------------
+def test_contraste():
+    assert couleur_texte("#237F52") == "#FFFFFF"  # vert -> texte blanc
+    assert couleur_texte("#F9A800") == "#000000"  # jaune -> texte noir
+
+
+@pytest.mark.parametrize("sens", ["droite", "gauche", "double", "aucun"])
+def test_pictos_cote_oppose_au_sens(sens):
+    e = Etiquette("Acide sulfurique", "H2SO4", pictos=["corrosif"], groupe="acide", sens=sens).valider()
+    r = mettre_en_page(e)
+    img = next(p for p in r.primitives if isinstance(p, Image))
+    txt = next(p for p in r.primitives if isinstance(p, Texte))
+    if sens == "gauche":
+        assert img.x > txt.x
+    else:
+        assert img.x < txt.x
+    assert all(0 <= x <= r.largeur + 1e-6 for p in r.primitives if hasattr(p, "points") for x, _ in p.points)
+
+
+def test_largeur_min_respectee():
+    court = mettre_en_page(Etiquette("Eau", groupe="eau", sens="aucun").valider())
+    long_ = mettre_en_page(Etiquette("Eau", groupe="eau", sens="aucun", largeur_min_mm=200).valider())
+    assert long_.largeur == pytest.approx(200)
+    assert court.largeur < 200
+
+
+def test_validation():
+    with pytest.raises(ValueError):
+        Etiquette("").valider()
+    with pytest.raises(ValueError):
+        Etiquette("X", hauteur_mm=5).valider()
+    e = Etiquette("X", pictos=["GHS05", "corrosif", "GHS07"]).valider()
+    assert e.pictos == ["corrosif", "nocif-irritant"]  # doublons supprimés
+
+
+def test_nom_fichier_sur():
+    assert Etiquette("Acide/fluor: \"HF\" 50%").nom_fichier() == "Acide_fluor_HF_50"
+    assert Etiquette("Éthanol").nom_fichier() == "Ethanol"
+
+
+# --- Rendus -----------------------------------------------------------------
+def _exemples():
+    return [
+        Etiquette("Acide sulfurique", "H2SO4", "96 %", "acide", ["corrosif"], "droite", 26).valider(),
+        Etiquette("Eau déminéralisée", "H2O", "", "eau", [], "double", 26, quantite=5).valider(),
+        Etiquette("Méthanol", "CH3OH", "", "liquide_inflammable", ["GHS02", "GHS06", "GHS08"], "gauche", 26,
+                  referentiel="mono").valider(),
+    ]
+
+
+def test_pdf_unitaire(tmp_path: Path):
+    f = generer_pdf_unitaire(_exemples(), tmp_path / "u.pdf")
+    data = f.read_bytes()
+    assert data.startswith(b"%PDF") and data.count(b"/Type /Page\n") + data.count(b"/Type /Page ") >= 1
+
+
+def test_planche_et_optimisation(tmp_path: Path):
+    _, n1 = generer_planche(_exemples() * 4, tmp_path / "a.pdf")
+    _, n2 = generer_planche(_exemples() * 4, tmp_path / "b.pdf", optimiser=True)
+    assert 1 <= n2 <= n1
+
+
+def test_planche_trop_grande(tmp_path: Path):
+    e = Etiquette("Nom extrêmement long pour une planche", pictos=["GHS05", "GHS06", "GHS08"], hauteur_mm=100).valider()
+    with pytest.raises(ValueError, match="ne tient pas"):
+        generer_planche([e], tmp_path / "x.pdf")
+
+
+def test_png(tmp_path: Path):
+    from PIL import Image as PILImage
+    f = exporter_png(mettre_en_page(_exemples()[0]), tmp_path / "e.png", dpi=150)
+    with PILImage.open(f) as im:
+        assert im.width > im.height > 100
+
+
+# --- CSV --------------------------------------------------------------------
+def test_csv_aller_retour(tmp_path: Path):
+    f = ecrire_csv(_exemples(), tmp_path / "l.csv")
+    relu, erreurs = lire_csv(f)
+    assert not erreurs
+    assert [e.to_dict() for e in relu] == [e.to_dict() for e in _exemples()]
+
+
+def test_csv_produit_catalogue_et_erreurs(tmp_path: Path):
+    f = tmp_path / "in.csv"
+    f.write_text("produit;complement;pictos;hauteur\nSoude;30 %;;38mm\nInconnu;;GHS99;\n;;;\n", encoding="cp1252")
+    etqs, erreurs = lire_csv(f)
+    assert len(etqs) == 1 and etqs[0].formule == "NaOH" and etqs[0].pictos == ["corrosif"]
+    assert etqs[0].hauteur_mm == 38
+    assert len(erreurs) == 1 and erreurs[0].startswith("ligne 3")
+
+
+def test_exemple_fourni():
+    etqs, erreurs = lire_csv(Path(__file__).parent.parent / "exemples" / "lot_exemple.csv")
+    assert not erreurs and len(etqs) == 11
+
+
+# --- QR codes ---------------------------------------------------------------
+@pytest.fixture
+def registre_temp(tmp_path, monkeypatch):
+    monkeypatch.setenv("ETIQUETTES_REGISTRE", str(tmp_path / "registre.json"))
+    from etiquettes import registre
+    return registre
+
+
+def test_contenu_qr_modele():
+    e = Etiquette("Vanne V-1", formule="H2O", qr=True, identifiant="RH-00007",
+                  qr_contenu="https://gmao.fr/eq/{id}?n={nom}").valider()
+    assert e.donnees_qr() == "https://gmao.fr/eq/RH-00007?n=Vanne V-1"
+
+
+def test_qr_sans_identifiant_refuse():
+    with pytest.raises(ValueError, match="Identifiant"):
+        Etiquette("X", type="qr").valider()
+    # contenu fixe sans {id} : identifiant facultatif
+    Etiquette("X", type="qr", qr_contenu="https://site.fr/fds/acide").valider()
+
+
+def test_registre_identifiants_uniques(registre_temp):
+    a = registre_temp.reserver(3, "RH-", "A")
+    b = registre_temp.reserver(2, "RH-", "B")
+    assert a == ["RH-00001", "RH-00002", "RH-00003"] and b == ["RH-00004", "RH-00005"]
+    assert registre_temp.reserver(1, "vn-")[0] == "VN-00001"  # préfixe normalisé, compteur séparé
+    assert registre_temp.reserver(1, "RH-", exclus={"RH-00006"})[0] == "RH-00007"
+
+
+def test_registre_conflits_et_doublons(registre_temp):
+    e1 = Etiquette("Vanne A", type="qr", identifiant="RH-00001").valider()
+    e2 = Etiquette("Vanne B", type="qr", identifiant="RH-00001").valider()
+    assert registre_temp.doublons([e1, e2]) == ["RH-00001"]
+    assert registre_temp.doublons([e1, Etiquette.from_dict(e1.to_dict())]) == []  # même étiquette en 2 ex.
+    registre_temp.enregistrer([e1])
+    assert registre_temp.conflit(e2) and not registre_temp.conflit(e1)
+
+
+@pytest.mark.parametrize("typ", ["tuyauterie", "qr"])
+@pytest.mark.parametrize("sens", ["droite", "gauche"])
+def test_mise_en_page_qr(typ, sens):
+    from etiquettes.mise_en_page import CodeQR
+    e = Etiquette("Acide sulfurique", "H2SO4", groupe="acide", pictos=["corrosif"], sens=sens, type=typ, qr=True,
+                  identifiant="RH-00001", legende="Scanner|pour la fiche", hauteur_mm=38).valider()
+    r = mettre_en_page(e)
+    qr = next(p for p in r.primitives if isinstance(p, CodeQR))
+    assert qr.module >= 0.35 and not r.avertissements
+    if typ == "tuyauterie":
+        img = next(p for p in r.primitives if isinstance(p, Image))
+        # QR à l'extrémité opposée au sens d'écoulement, au-delà des pictos
+        assert (qr.x < img.x) if sens == "droite" else (qr.x > img.x)
+
+
+def test_qr_dense_signale():
+    e = Etiquette("X", type="qr", hauteur_mm=12, qr_contenu="https://exemple.fr/" + "a" * 150).valider()
+    assert any("dense" in a for a in mettre_en_page(e).avertissements)
+
+
+def test_qr_lisible(tmp_path):
+    """Décodage réel du PNG produit (si le lecteur zxing-cpp est installé)."""
+    zxingcpp = pytest.importorskip("zxingcpp")
+    from PIL import Image as PILImage
+    for typ in ("tuyauterie", "qr"):
+        e = Etiquette("Soude", "NaOH", groupe="base", type=typ, qr=True, identifiant="RH-00042",
+                      qr_contenu="https://gmao.exemple.fr/eq/{id}", hauteur_mm=26).valider()
+        f = exporter_png(mettre_en_page(e), tmp_path / f"{typ}.png", dpi=300)
+        assert [b.text for b in zxingcpp.read_barcodes(PILImage.open(f))] == ["https://gmao.exemple.fr/eq/RH-00042"]
+
+
+def test_csv_qr_attribution_auto(tmp_path, registre_temp):
+    f = tmp_path / "qr.csv"
+    f.write_text("nom;type;qr;identifiant;legende\nVanne V-1;qr;;;Purge\nVanne V-2;qr;;VN-777;\n"
+                 "Soude;;oui;;\nEau;;non;;\n", encoding="utf-8")
+    etqs, erreurs = lire_csv(f, prefixe_auto="RH-")
+    assert not erreurs
+    assert [e.identifiant for e in etqs] == ["RH-00001", "VN-777", "RH-00002", ""]
+    assert [e.avec_qr for e in etqs] == [True, True, True, False]
+    relu, err = lire_csv(ecrire_csv(etqs, tmp_path / "out.csv"))
+    assert not err and [e.to_dict() for e in relu] == [e.to_dict() for e in etqs]
+
+
+# --- Impression directe -------------------------------------------------------
+def _pages_test():
+    from etiquettes.rendu_pdf import pages_planche, pages_unitaires
+    e1 = Etiquette("Acide sulfurique", "H2SO4", groupe="acide", pictos=["corrosif"], hauteur_mm=38).valider()
+    e2 = Etiquette("Vanne V-1", type="qr", identifiant="RH-00001", hauteur_mm=40, quantite=2).valider()
+    return e1, e2, pages_unitaires([e1, e2]), pages_planche([e1, e2] * 2, "A4")
+
+
+def test_pages_calculees_et_regroupement():
+    from etiquettes.impression import _grouper
+    e1, e2, pu, pp = _pages_test()
+    assert len(pu) == 3 and pu[1].largeur == pu[2].largeur        # quantité 2 -> 2 pages
+    assert [len(g) for g, _ in _grouper(pu)] == [1, 2]            # 1 travail par format
+    assert pp[0].format_papier == "A4" and len(_grouper(pp)) == 1
+
+
+def test_commande_cups():
+    from etiquettes.impression import commande_cups
+    _, _, pu, pp = _pages_test()
+    c = commande_cups(Path("x.pdf"), "Zebra", pu[0], 3, False, "t")
+    assert f"media=Custom.{pu[0].largeur:g}x{pu[0].hauteur:g}mm" in c and "fit-to-page=false" in c
+    assert c[c.index("-n") + 1] == "3"
+    c = commande_cups(Path("x.pdf"), "Zebra", pu[0], 1, True, "t")       # rotation : largeur/hauteur inversées
+    assert f"media=Custom.{pu[0].hauteur:g}x{pu[0].largeur:g}mm" in c
+    assert "media=A4" in commande_cups(Path("x.pdf"), "Bureau", pp[0], 1, False, "t")
+
+
+class _FauxDevMode:
+    def __init__(self):
+        self.PaperSize, self.PaperWidth, self.PaperLength, self.Orientation, self.Fields = 9, 2100, 2970, 1, 0
+
+
+def _faux_windows(monkeypatch, journal, papier_force=None):
+    """Simule pywin32 : imprimante 300 dpi avec marges non imprimables de 2 mm."""
+    import types
+    import PIL.ImageWin
+    dpi, off = 300, round(2 / 25.4 * 300)
+    etat = {}
+    wp = types.ModuleType("win32print")
+    wp.OpenPrinter = lambda nom: "h"
+    wp.ClosePrinter = lambda h: None
+    wp.GetPrinter = lambda h, n: {"pDevMode": _FauxDevMode()}
+    wp.DocumentProperties = lambda *a: journal.append(("devmode", a[3].PaperSize, a[3].PaperWidth, a[3].PaperLength,
+                                                       a[3].Orientation)) or etat.update(dm=a[3])
+
+    def caps(hdc, i):
+        dm = etat["dm"]
+        if dm.PaperSize == 256:
+            l, h = (papier_force or (dm.PaperWidth / 10, dm.PaperLength / 10))
+        else:
+            l, h = {9: (210, 297), 8: (297, 420)}[dm.PaperSize]
+            if dm.Orientation == 2:
+                l, h = h, l
+        return {88: dpi, 90: dpi, 112: off, 113: off, 110: round(l / 25.4 * dpi), 111: round(h / 25.4 * dpi)}[i]
+    wp.GetDeviceCaps = caps
+    wp.StartDoc = lambda hdc, info: journal.append(("doc", info[0]))
+    wp.StartPage = lambda hdc: journal.append(("page",))
+    wp.EndPage = lambda hdc: None
+    wp.EndDoc = lambda hdc: journal.append(("fin",))
+    wg = types.ModuleType("win32gui")
+    wg.CreateDC = lambda *a: 1234
+    wg.DeleteDC = lambda h: None
+    monkeypatch.setitem(sys.modules, "win32print", wp)
+    monkeypatch.setitem(sys.modules, "win32gui", wg)
+
+    class FauxDib:
+        def __init__(self, img):
+            self.img = img
+
+        def draw(self, hdc, rect):
+            journal.append(("dessin", self.img.size, rect))
+    monkeypatch.setattr(PIL.ImageWin, "Dib", FauxDib)
+    return dpi, off
+
+
+import sys  # noqa: E402
+
+
+def test_impression_windows_format_calcule(monkeypatch):
+    from etiquettes.impression import _imprimer_windows
+    journal: list = []
+    dpi, off = _faux_windows(monkeypatch, journal)
+    _, _, pu, _ = _pages_test()
+    avert = _imprimer_windows(pu, "Zebra", 2, False, "t")
+    assert not avert
+    dms = [j for j in journal if j[0] == "devmode"]
+    assert dms[0][1:4] == (256, round(pu[0].largeur * 10), round(pu[0].hauteur * 10))   # format personnalisé
+    assert dms[1][2:4] == (round(pu[1].largeur * 10), round(pu[1].hauteur * 10))
+    assert len([j for j in journal if j[0] == "page"]) == 3 * 2                            # pages × copies
+    _, taille, rect = next(j for j in journal if j[0] == "dessin")
+    # 100 % : la page couvre exactement sa taille physique, décalée de la marge non imprimable
+    assert rect[0] == -off and rect[1] == -off
+    assert rect[2] - rect[0] == round(pu[0].largeur / 25.4 * dpi)
+    assert rect[3] - rect[1] == round(pu[0].hauteur / 25.4 * dpi)
+
+
+def test_impression_windows_planche_et_rotation(monkeypatch):
+    from etiquettes.impression import _imprimer_windows
+    journal: list = []
+    _faux_windows(monkeypatch, journal)
+    _, _, pu, pp = _pages_test()
+    _imprimer_windows(pp, "Bureau", 1, False, "t")
+    assert journal[0][0] == "devmode" and journal[0][1] == 9 and journal[0][4] == (2 if pp[0].paysage else 1)
+    journal.clear()
+    _imprimer_windows(pu[:1], "Zebra", 1, True, "t")
+    assert journal[0][2:4] == (round(pu[0].hauteur * 10), round(pu[0].largeur * 10))     # pivoté
+    _, taille, _ = next(j for j in journal if j[0] == "dessin")
+    assert taille[1] > taille[0]                                                           # image pivotée
+
+
+def test_impression_windows_format_refuse(monkeypatch):
+    from etiquettes.impression import _imprimer_windows
+    journal: list = []
+    _faux_windows(monkeypatch, journal, papier_force=(100, 150))   # le pilote impose son papier
+    _, _, pu, _ = _pages_test()
+    avert = _imprimer_windows(pu[:1], "Zebra", 1, False, "t")
+    assert avert and "100 × 150" in avert[0]
+
+
+# --- QR seul, marges, TSC / TSPL ---------------------------------------------
+def test_qr_sans_texte_affiche_qr_seul():
+    from etiquettes.mise_en_page import CodeQR
+    e = Etiquette("", type="qr", identifiant="RH-00001", hauteur_mm=30).valider()
+    r = mettre_en_page(e)
+    assert r.largeur == pytest.approx(30) and not [p for p in r.primitives if isinstance(p, Texte)]
+    assert any(isinstance(p, CodeQR) for p in r.primitives)
+    # tuyauterie + QR sans légende : aucun texte dans la zone QR (l'identifiant n'est pas écrit)
+    t = Etiquette("Soude", groupe="base", qr=True, identifiant="RH-00002").valider()
+    assert all("RH-" not in p.texte for p in mettre_en_page(t).primitives if isinstance(p, Texte))
+    # identifiant écrit seulement si demandé
+    t.afficher_id = True
+    assert any(p.texte == "RH-00002" for p in mettre_en_page(t).primitives if isinstance(p, Texte))
+    # légende seule
+    l = Etiquette("", type="qr", identifiant="RH-00003", legende="Vanne de purge").valider()
+    assert [p.texte for p in mettre_en_page(l).primitives if isinstance(p, Texte)] == ["Vanne de purge"]
+
+
+def test_marges_unitaires():
+    from etiquettes.rendu_pdf import pages_unitaires
+    e = Etiquette("Soude", groupe="base", hauteur_mm=38).valider()
+    r = mettre_en_page(e)
+    p = pages_unitaires([e])[0]                      # défaut : 5 mm haut/bas, 0 gauche/droite
+    assert p.hauteur == pytest.approx(r.hauteur + 0.3 + 10, abs=0.06)
+    assert p.largeur == pytest.approx(r.largeur + 0.3, abs=0.06)
+    p = pages_unitaires([e], 5, 2)[0]
+    assert p.hauteur == pytest.approx(r.hauteur + 0.3 + 10, abs=0.06)
+    assert p.largeur == pytest.approx(r.largeur + 0.3 + 4, abs=0.06)
+
+
+def test_rotation_auto():
+    from etiquettes.rendu_pdf import pages_planche, pages_unitaires, rotations
+    longue = Etiquette("Acide sulfurique", groupe="acide", hauteur_mm=38).valider()
+    qr = Etiquette("", type="qr", identifiant="RH-1", hauteur_mm=30).valider()
+    assert rotations(pages_unitaires([longue, qr]), "auto", 108) == [True, False]
+    assert rotations(pages_planche([qr], "A4"), "auto", 108) == [False]       # jamais une planche
+
+
+def test_flux_tspl_decoupe_et_qr(tmp_path):
+    from etiquettes import tspl
+    from etiquettes.rendu_pdf import pages_unitaires
+    longue = Etiquette("Acide sulfurique", "H2SO4", groupe="acide", hauteur_mm=38, referentiel="mono", qr=True,
+                       identifiant="RH-00010", qr_contenu="https://gmao.exemple.fr/eq/{id}").valider()
+    qr = Etiquette("", type="qr", identifiant="RH-00011", hauteur_mm=30, quantite=2).valider()
+    pages = pages_unitaires([longue, qr])
+    for decoupe, attendu in (("chaque", "SET CUTTER 1"), ("fin", "SET CUTTER BATCH"), ("aucune", "SET CUTTER OFF")):
+        cmds, imgs = tspl.decoder(tspl.generer(pages, tspl.ReglagesTSPL(decoupe=decoupe), 1, "auto"))
+        assert attendu in cmds
+    assert cmds.count("PRINT 1,1") == 3 and len(imgs) == 3
+    sizes = [c for c in cmds if c.startswith("SIZE")]
+    assert sizes[0].startswith(f"SIZE {pages[0].hauteur:g} mm,{pages[0].largeur:g} mm")  # pivotée : 108 mm max
+    assert imgs[0].size[0] <= 108 * 8 and imgs[0].size[1] == round(pages[0].largeur * 8)
+    zxingcpp = pytest.importorskip("zxingcpp")
+    lus = [[b.text for b in zxingcpp.read_barcodes(i.convert("L"))] for i in imgs]
+    assert lus == [["https://gmao.exemple.fr/eq/RH-00010"], ["RH-00011"], ["RH-00011"]]
+
+
+def test_tspl_trop_large_refuse():
+    from etiquettes import tspl
+    from etiquettes.rendu_pdf import pages_unitaires
+    e = Etiquette("Acide sulfurique", groupe="acide", hauteur_mm=38).valider()
+    with pytest.raises(ValueError, match="108"):
+        tspl.generer(pages_unitaires([e]), tspl.ReglagesTSPL(), rotation=False)
+
+
+def test_tspl_polarite_bit0_noir():
+    """TSPL BITMAP : bit 0 = point imprimé. Une page blanche ne doit contenir que des bits à 1."""
+    from etiquettes import tspl
+    from etiquettes.rendu_pdf import Page
+    flux = tspl.generer([Page(20, 10, format_nom="20 × 10 mm")], tspl.ReglagesTSPL(), rotation=False)
+    _, imgs = tspl.decoder(flux)
+    assert imgs[0].convert("L").getextrema() == (255, 255)
+
+
+def test_envoi_brut_cups(monkeypatch):
+    from etiquettes import impression
+    appels = []
+    monkeypatch.setattr(impression.sys, "platform", "linux")
+    monkeypatch.setattr(impression, "disponible", lambda: (True, ""))
+    monkeypatch.setattr(impression.subprocess, "run",
+                        lambda cmd, **k: appels.append(cmd) or type("R", (), {"returncode": 0})())
+    impression.envoyer_brut("TSC_TC210", b"SIZE 50 mm,30 mm\r\n", "t")
+    assert appels[0][:4] == ["lp", "-d", "TSC_TC210", "-o"] and "raw" in appels[0]
+
+
+def test_envoi_brut_windows(monkeypatch):
+    import types
+    from etiquettes import impression
+    journal = []
+    wp = types.ModuleType("win32print")
+    wp.OpenPrinter = lambda n: "h"
+    wp.ClosePrinter = lambda h: journal.append("close")
+    wp.StartDocPrinter = lambda h, lvl, info: journal.append(("doc", info[2]))
+    wp.StartPagePrinter = lambda h: None
+    wp.WritePrinter = lambda h, d: journal.append(("data", len(d)))
+    wp.EndPagePrinter = lambda h: None
+    wp.EndDocPrinter = lambda h: journal.append("fin")
+    monkeypatch.setitem(sys.modules, "win32print", wp)
+    monkeypatch.setattr(impression.sys, "platform", "win32")
+    monkeypatch.setattr(impression, "disponible", lambda: (True, ""))
+    impression.envoyer_brut("TSC TC210", b"x" * 10, "t")
+    assert journal == [("doc", "RAW"), ("data", 10), "fin", "close"]
+
+
+def test_csv_afficher_id(tmp_path):
+    f = tmp_path / "a.csv"
+    f.write_text("nom;type;identifiant;afficher_id\n;qr;RH-9;oui\n;qr;RH-8;\n", encoding="utf-8")
+    etqs, err = lire_csv(f, prefixe_auto=None)
+    assert not err and [e.afficher_id for e in etqs] == [True, False] and etqs[0].nom == ""
+
+
+# --- Style de flèche ------------------------------------------------------------
+@pytest.mark.parametrize("sens, n_tri", [("droite", 1), ("gauche", 1), ("double", 2), ("aucun", 0)])
+def test_fleches_separees(sens, n_tri):
+    e = Etiquette("Eau", groupe="eau", sens=sens, hauteur_mm=50).valider()  # style par défaut : séparées
+    r = mettre_en_page(e)
+    tri = [p for p in r.primitives if hasattr(p, "points") and len(p.points) == 3 and p.remplissage]
+    assert len(tri) == n_tri
+    for t in tri:  # pointe de 1,3 × H, accolée au corps (ligne commune = démarcation de découpe)
+        xs = [x for x, _ in t.points]
+        assert max(xs) - min(xs) == pytest.approx(65)
+    corps = r.primitives[0]
+    xs_corps = [x for x, _ in corps.points]
+    if sens in ("gauche", "double"):
+        assert min(xs_corps) == pytest.approx(65)             # base du triangle = bord du corps
+    if sens in ("droite", "double"):
+        assert max(xs_corps) == pytest.approx(r.largeur - 65)
+
+
+def test_fleche_integree():
+    e = Etiquette("Eau", groupe="eau", sens="droite", hauteur_mm=50, style_fleche="integree").valider()
+    r = mettre_en_page(e)
+    assert len(r.primitives[0].points) == 5  # pointe dans la silhouette du corps
+    with pytest.raises(ValueError):
+        Etiquette("Eau", style_fleche="ronde").valider()
+
+
+# --- Audit v2.5 : non-régression ------------------------------------------------
+def test_registre_concurrence_multi_postes(tmp_path):
+    """Plusieurs processus (postes) réservent en même temps : aucun doublon, aucun plantage."""
+    import subprocess as sp
+    reg = tmp_path / "partage.json"
+    racine = str(Path(__file__).resolve().parent.parent)
+    code = ("import sys; sys.path.insert(0, %r)\n"
+            "from etiquettes import registre\n"
+            "print('\\n'.join(registre.reserver(1, 'RH-')[0] for _ in range(25)))") % racine
+    env = {**__import__("os").environ, "ETIQUETTES_REGISTRE": str(reg)}
+    procs = [sp.Popen([sys.executable, "-c", code], stdout=sp.PIPE, text=True, env=env) for _ in range(4)]
+    ids = []
+    for p in procs:
+        sortie, _ = p.communicate(timeout=120)
+        assert p.returncode == 0
+        ids += sortie.split()
+    assert len(ids) == 100 and len(set(ids)) == 100
+    assert not reg.with_suffix(".lock").exists()
+
+
+def test_registre_threads(registre_temp):
+    import threading
+    ids, verrou = [], threading.Lock()
+
+    def poste():
+        for _ in range(20):
+            i = registre_temp.reserver(1, "RH-")[0]
+            with verrou:
+                ids.append(i)
+    ts = [threading.Thread(target=poste) for _ in range(5)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(set(ids)) == 100
+
+
+def test_registre_corrompu_ne_repart_pas_de_zero(registre_temp, tmp_path):
+    registre_temp.reserver(3, "RH-")
+    registre_temp.chemin_registre().write_text("{ corrompu", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="illisible"):
+        registre_temp.reserver(1, "RH-")
+    assert registre_temp.chemin_registre().with_suffix(".bak").exists()  # copie de secours disponible
+
+
+def test_registre_verrou_perime_repris(registre_temp):
+    import os
+    import time
+    verrou = registre_temp.chemin_registre().with_suffix(".lock")
+    verrou.parent.mkdir(parents=True, exist_ok=True)
+    verrou.write_text("poste-plante 1")
+    ancien = time.time() - registre_temp.VERROU_PERIME_S - 5
+    os.utime(verrou, (ancien, ancien))
+    assert registre_temp.reserver(1, "RH-") == ["RH-00001"]
+
+
+def test_csv_lignes_invalides_ne_consomment_pas_d_identifiant(tmp_path, registre_temp):
+    f = tmp_path / "x.csv"
+    f.write_text("nom;type;hauteur\nV1;qr;30\nV2;qr;abc\nV3;qr;999\nV4;qr;30\n", encoding="utf-8")
+    etqs, erreurs = lire_csv(f, prefixe_auto="RH-")
+    assert [e.identifiant for e in etqs] == ["RH-00001", "RH-00002"] and len(erreurs) == 2
+    assert "hauteur" in erreurs[0] and "« abc »" in erreurs[0]
+
+
+def test_csv_injection_formules(tmp_path):
+    from etiquettes.modele import cellule_lue, cellule_sure
+    for v in ["=HYPERLINK(\"http://x\")", "+1+1", "@SUM(A1)", "-cmd"]:
+        assert cellule_sure(v).startswith("'") and cellule_lue(cellule_sure(v)) == v
+    for v in ["-20 °C", "-5", "Eau", "", "'déjà"]:
+        assert cellule_lue(cellule_sure(v)) == v
+    e = Etiquette("=CMD()", complement="-20 °C", legende="@x").valider()
+    relu, err = lire_csv(ecrire_csv([e], tmp_path / "i.csv"))
+    assert not err and (relu[0].nom, relu[0].complement, relu[0].legende) == ("=CMD()", "-20 °C", "@x")
+    assert "'=CMD()" in (tmp_path / "i.csv").read_text(encoding="utf-8-sig")
+
+
+@pytest.mark.parametrize("kw, message", [
+    (dict(quantite=0), "quantité"), (dict(quantite=2.5), "quantité"), (dict(quantite=5000), "quantité"),
+    (dict(largeur_min_mm=-1), "largeur minimale"), (dict(hauteur_mm="abc"), "hauteur"),
+    (dict(hauteur_mm=float("nan")), "hauteur"),
+])
+def test_validation_bornes(kw, message):
+    with pytest.raises(ValueError, match=message):
+        Etiquette("x", **kw).valider()
+
+
+def test_nettoyage_et_noms_reserves():
+    e = Etiquette("  Eau\tchaude\n retour ", hauteur_mm="38,5 mm").valider()
+    assert e.nom == "Eau chaude retour" and e.hauteur_mm == 38.5
+    assert Etiquette("CON").nom_fichier() == "CON_" and Etiquette("lpt1").nom_fichier() == "lpt1_"
+
+
+def test_caracteres_hors_police_signales():
+    from etiquettes.mise_en_page import CodeQR, matrice_qr
+    e = Etiquette("Eau ✓", qr=True, identifiant="RH-1", qr_contenu="{nom}").valider()
+    r = mettre_en_page(e)
+    assert "✓" in r.avertissements[0]
+    assert any(p.texte == "Eau ?" for p in r.primitives if isinstance(p, Texte))
+    assert next(p for p in r.primitives if isinstance(p, CodeQR)).matrice == matrice_qr("Eau ✓")
+
+
+def test_referentiels_perso_fusionnes(tmp_path, monkeypatch):
+    from etiquettes import modele
+    monkeypatch.setattr(modele, "USER_DIR", tmp_path)
+    (tmp_path / "referentiels.json").write_text(
+        '{"referentiels": {"iso20560": {"couleurs": {"eau": {"couleur": "#00FF00", "ref": "perso"}}}}}', "utf-8")
+    modele.charger_referentiels.cache_clear()
+    try:
+        refs = modele.charger_referentiels()
+        assert refs["referentiels"]["iso20560"]["couleurs"]["eau"]["couleur"] == "#00FF00"
+        assert refs["referentiels"]["iso20560"]["couleurs"]["acide"]["couleur"] == "#D05D28"  # conservé
+        assert "nfx08100" in refs["referentiels"] and "groupes" in refs
+    finally:
+        modele.charger_referentiels.cache_clear()
+
+
+def test_tspl_longueur_max():
+    from etiquettes import tspl
+    from etiquettes.rendu_pdf import Page
+    with pytest.raises(ValueError, match="Longueur"):
+        tspl.generer([Page(80, 2400, format_nom="80 × 2400 mm")], tspl.ReglagesTSPL(), rotation=False)
+
+
+def test_impression_windows_trame_une_fois_par_page(monkeypatch):
+    from etiquettes import impression
+    journal: list = []
+    _faux_windows(monkeypatch, journal)
+    rendus = []
+    import etiquettes.rendu_image as ri
+    orig = ri.rendre_page
+    monkeypatch.setattr(ri, "rendre_page", lambda *a, **k: rendus.append(1) or orig(*a, **k))
+    _, _, pu, _ = _pages_test()
+    impression._imprimer_windows(pu[:1], "Zebra", 5, False, "t")
+    assert len(rendus) == 1 and len([j for j in journal if j[0] == "page"]) == 5
+
+
+def test_dialogue_impression_sans_fuite(tmp_path, monkeypatch):
+    tk = pytest.importorskip("tkinter")
+    try:
+        racine = tk.Tk()
+        racine.destroy()
+    except tk.TclError:
+        pytest.skip("pas d'affichage disponible")
+    from etiquettes import dialogues, gui, modele
+    monkeypatch.setattr(gui, "USER_DIR", tmp_path)
+    monkeypatch.setattr(gui, "FICHIER_SESSION", tmp_path / "session.json")
+    monkeypatch.setattr(modele, "USER_DIR", tmp_path)
+    app = gui.Application()
+    try:
+        app.v_nom.set("Eau")
+        app.update()
+        avant = len(app.v_marge_hb.trace_info())
+        for _ in range(3):
+            app.ouvrir_impression("courante")
+            app.update()
+            [w for w in app.winfo_children() if isinstance(w, dialogues.DialogueImpression)][-1].destroy()
+        assert len(app.v_marge_hb.trace_info()) == avant
+        app.v_marge_hb.set("4")
+        app.update()  # ne doit plus provoquer d'erreur Tcl
+        app.liste.append(Etiquette("Soude", groupe="base").valider())
+        app._rafraichir_liste()
+        assert "Soude" in (tmp_path / "session.json").read_text("utf-8")  # sauvegarde automatique
+    finally:
+        app._quitter()
+
+
+def test_reservation_puis_ajout_sans_faux_conflit(registre_temp):
+    """Régression v2.3 : un identifiant réservé pour une étiquette ne doit pas être signalé en conflit
+    quand cette même étiquette (avec légende) est ajoutée ou imprimée."""
+    ident = registre_temp.reserver(1, "RH-", "Acide sulfurique")[0]
+    e = Etiquette("Acide sulfurique", qr=True, identifiant=ident, legende="Scanner : fiche ligne").valider()
+    assert registre_temp.conflit(e) is None
+    qr_seul = Etiquette("", type="qr", identifiant=registre_temp.reserver(1, "RH-", "")[0]).valider()
+    assert registre_temp.conflit(qr_seul) is None
+    autre = Etiquette("Soude", qr=True, identifiant=ident).valider()
+    assert "Acide sulfurique" in registre_temp.conflit(autre)          # vrai conflit : autre fluide
+    registre_temp.enregistrer([e])
+    assert registre_temp.conflit(e) is None
+    assert registre_temp.conflit(Etiquette("Acide sulfurique", qr=True, identifiant=ident, legende="Autre").valider())
+
+
+def test_petit_ecran_formulaire_accessible(tmp_path, monkeypatch):
+    """Écran réduit : le formulaire défile, la molette fonctionne, la liste reste visible."""
+    tk = pytest.importorskip("tkinter")
+    try:
+        r = tk.Tk()
+        r.destroy()
+    except tk.TclError:
+        pytest.skip("pas d'affichage disponible")
+    from etiquettes import gui, modele
+    monkeypatch.setattr(gui, "USER_DIR", tmp_path)
+    monkeypatch.setattr(gui, "FICHIER_SESSION", tmp_path / "session.json")
+    monkeypatch.setattr(modele, "USER_DIR", tmp_path)
+    app = gui.Application()
+    try:
+        app.geometry("1000x520")
+        app.update()
+        app._ajuster_separateur()
+        app.update()
+        f = app.defil_form
+        assert f.interieur.winfo_reqheight() > f.canvas.winfo_height()     # le formulaire ne tient pas…
+        assert f.barre.winfo_ismapped()                                     # …donc une barre de défilement
+        assert app._pan.winfo_height() - app._pan.sashpos(0) >= 180          # la liste reste visible
+        avant = f.canvas.yview()[0]
+        f._defiler(None, 1)                                                  # molette vers le bas
+        app.update()
+        assert f.canvas.yview()[0] > avant
+        f.canvas.yview_moveto(1.0)
+        app.update()
+        y = app.btn_ajouter.winfo_rooty() - f.canvas.winfo_rooty()
+        assert 0 <= y <= f.canvas.winfo_height() - app.btn_ajouter.winfo_height()  # dernier bouton atteignable
+    finally:
+        app._quitter()

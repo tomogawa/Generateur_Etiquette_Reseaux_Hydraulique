@@ -1,18 +1,23 @@
 # -*- mode: python ; coding: utf-8 -*-
-
+# Construction : build_exe.bat   (ou : pyinstaller EtiquetteGenerator.spec --noconfirm)
+#
+# Toutes les ressources (pictos, police, catalogue, référentiels) sont embarquées
+# dans l'exe : plus besoin de copier des dossiers à côté, ni de LaTeX/tectonic.
 
 a = Analysis(
-    ['src/generer_etiquette_gui.py'],
-    pathex=[],
+    ['EtiquetteGenerator.pyw'],
+    pathex=['.'],
     binaries=[],
-    datas=[],
-    hiddenimports=[],
+    datas=[
+        ('etiquettes/assets', 'etiquettes/assets'),
+        ('etiquettes/data', 'etiquettes/data'),
+    ],
+    hiddenimports=['PIL._tkinter_finder', 'reportlab.graphics.barcode', 'segno', 'win32print', 'win32gui', 'PIL.ImageWin'],
     hookspath=[],
-    hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=['numpy', 'matplotlib', 'scipy', 'pandas', 'IPython', 'pytest'],
     noarchive=False,
-    optimize=0,
+    optimize=1,
 )
 pyz = PYZ(a.pure)
 
@@ -23,16 +28,10 @@ exe = EXE(
     a.datas,
     [],
     name='EtiquetteGenerator',
+    icon='etiquettes/assets/icone.ico',
     debug=False,
-    bootloader_ignore_signals=False,
     strip=False,
     upx=True,
-    upx_exclude=[],
-    runtime_tmpdir=None,
     console=False,
     disable_windowed_traceback=False,
-    argv_emulation=False,
-    target_arch=None,
-    codesign_identity=None,
-    entitlements_file=None,
 )

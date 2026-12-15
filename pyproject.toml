@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "etiquettes-reseaux-hydrauliques"
+version = "2.7.0"
+description = "Générateur d'étiquettes de repérage des tuyauteries (ISO 20560-1, NF X08-100, pictogrammes CLP)"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["reportlab>=4.0", "Pillow>=10.0", "segno>=1.6", "pywin32>=306; sys_platform == 'win32'"]
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "pyinstaller>=6"]
+
+[project.scripts]
+etiquettes = "etiquettes.__main__:main"
+
+[tool.setuptools]
+packages = ["etiquettes"]
+
+[tool.setuptools.package-data]
+etiquettes = ["assets/*", "assets/pictos/*.png", "assets/fonts/*", "data/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
