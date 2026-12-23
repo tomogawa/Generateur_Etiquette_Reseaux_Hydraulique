@@ -16,13 +16,16 @@ from .mise_en_page import (
     Rendu,
     Texte,
 )
-from .modele import FONT_BOLD, FONT_REGULAR
+from .modele import FONT_BOLD, FONT_BOLD_ITALIC, FONT_ITALIC, FONT_REGULAR
 from .pictos import picto
 
 
 @lru_cache(maxsize=64)
 def _police(nom: str, px: int) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(str(FONT_BOLD if nom == POLICE_GRAS else FONT_REGULAR), max(1, px))
+    from .mise_en_page import POLICE_GRAS_ITALIQUE, POLICE_ITALIQUE
+    fichier = {POLICE_GRAS: FONT_BOLD, POLICE_ITALIQUE: FONT_ITALIC, POLICE_GRAS_ITALIQUE: FONT_BOLD_ITALIC}.get(
+        nom, FONT_REGULAR)
+    return ImageFont.truetype(str(fichier), max(1, px))
 
 
 def _image_qr(matrice, cote_px: int) -> PILImage.Image:

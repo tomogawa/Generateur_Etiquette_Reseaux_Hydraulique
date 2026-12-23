@@ -1,12 +1,15 @@
-produit;formule;complement;groupe;pictos;sens;hauteur;quantite;referentiel;type;qr;identifiant;qr_contenu;legende
-Acide sulfurique;;96 % — L-101;;;droite;38;2;iso20560;;oui;;https://gmao.exemple.fr/eq/{id};Scanner : fiche ligne
-Soude;;30 % — L-102;;;gauche;38;2;iso20560;;;;;
-Eau déminéralisée;;Départ;;;droite;26;4;iso20560;;;;;
-Eau déminéralisée;;Retour;;;gauche;26;4;iso20560;;;;;
-Méthanol;;;;;double;38;1;iso20560;;;;;
-Eau glacée;H2O;Départ 7 °C;eau;;droite;26;3;iso20560;;;;;
-Azote;;6 bar;;;droite;26;2;iso20560;;;;;
-Acide chlorhydrique;;33 %;;GHS05|GHS07;droite;38;1;nfx08100;;;;;
-Vanne V-204;;DN50 — Acide sulfurique;acide;GHS05;;40;1;iso20560;qr;;;https://gmao.exemple.fr/eq/{id};Vanne d'isolement|Consigner avant intervention
-Vanne V-205;;DN80 — Soude;base;GHS05;;40;1;iso20560;qr;;;https://gmao.exemple.fr/eq/{id};Vanne de purge
-Point de prélèvement P-3;;Eau déminéralisée;eau;;;30;1;iso20560;qr;;;https://gmao.exemple.fr/eq/{id};Contrôle conductivité hebdo
+produit;formule;complement;groupe;pictos;sens;hauteur;quantite;referentiel;type;qr;identifiant;qr_contenu;legende;texte_libre;alignement
+Acide sulfurique;;96 % — L-101;;;droite;38;2;iso20560;;oui;;https://gmao.exemple.fr/eq/{id};Scanner : fiche ligne;;
+Soude;;30 % — L-102;;;gauche;38;2;iso20560;;;;;;;
+Eau déminéralisée;;Départ;;;droite;26;4;iso20560;;;;;;;
+Eau déminéralisée;;Retour;;;gauche;26;4;iso20560;;;;;;;
+Méthanol;;;;;double;38;1;iso20560;;;;;;;
+Eau glacée;H2O;Départ 7 °C;eau;;droite;26;3;iso20560;;;;;;;
+Azote;;6 bar;;;droite;26;2;iso20560;;;;;;;
+Acide chlorhydrique;;33 %;;GHS05|GHS07;droite;38;1;nfx08100;;;;;;;
+Vanne V-204;;DN50 — Acide sulfurique;acide;GHS05;;40;1;iso20560;qr;;;https://gmao.exemple.fr/eq/{id};Vanne d'isolement|Consigner avant intervention;;
+Vanne V-205;;DN80 — Soude;base;GHS05;;40;1;iso20560;qr;;;https://gmao.exemple.fr/eq/{id};Vanne de purge;;
+Point de prélèvement P-3;;Eau déminéralisée;eau;;;30;1;iso20560;qr;;;https://gmao.exemple.fr/eq/{id};Contrôle conductivité hebdo;;
+Compteur EDI;;;eau;;aucun;38;1;mono;;;;;;"[gras]Compteur EDI[/gras]
+Alarme si [souligne]> 14 °f[/souligne] ou hors échelle
+[taille=9][italique]Appeler l'astreinte PUS[/italique][/taille]";centre

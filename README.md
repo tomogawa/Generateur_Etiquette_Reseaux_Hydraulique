@@ -1,5 +1,7 @@
-# Générateur d'étiquettes — Réseaux hydrauliques (v2.7)
+# Générateur d'étiquettes — Réseaux hydrauliques (v2.8)
 
+> 📘 **Débutant ? Suivez la procédure pas à pas illustrée : [Procedure_utilisation_v2.8.pdf](Procedure_utilisation_v2.8.pdf).**
+>
 > Rapport d'audit de conception et corrections : voir [AUDIT.md](AUDIT.md).
 
 Outil de création d'étiquettes de **repérage des tuyauteries** pour sites industriels :
@@ -8,6 +10,15 @@ code couleur par famille de fluide, **sens d'écoulement**, nom + formule chimiq
 **PNG 300 dpi**, et génération **par lot** sur planches A4/A3 avec traits de coupe.
 
 ![Interface](docs/capture_interface.png)
+
+## Nouveautés de la v2.8
+
+- **Texte libre enrichi** : gras, italique, souligné, barré, tailles et alignement (interface, CSV et
+  ligne de commande).
+- **Largeur du rouleau** : réduction automatique de la hauteur et centrage, pour ne plus rogner les
+  traits du contour.
+- **Mise à l'échelle Windows** (125–150 %) : lignes de la liste, icônes et vignettes à la bonne taille.
+- **Procédure d'utilisation pour débutant** au format PDF.
 
 ## Référentiels pris en charge
 
@@ -60,13 +71,34 @@ Distribuez-le via les *Releases* GitHub plutôt que dans le dépôt.
 - ☆ enregistre le produit saisi dans votre **catalogue personnel**.
 - La liste et les réglages sont **restaurés** au prochain lancement.
 
-**Petits écrans** (portable 1366×768, mise à l'échelle Windows 125–150 %) : la fenêtre s'adapte à
+**Petits écrans et mise à l'échelle Windows** (125–150 %) : les tailles (hauteur des lignes de la
+liste, icônes, vignettes) suivent l'échelle de l'écran ; la fenêtre s'adapte à
 l'écran, le panneau d'options de gauche défile (molette ou barre de défilement, et automatiquement
 avec la touche Tab), la liste d'impression reste toujours visible, et la fenêtre Imprimer défile
 avec ses boutons toujours affichés.
 
 Raccourcis : `Ctrl+S` enregistrer l'étiquette · `Ctrl+P` l'imprimer · `Ctrl+Maj+S` / `Ctrl+Maj+P` idem pour la liste ·
 `Ctrl+Entrée` ajouter à la liste · `Échap` annuler la modification.
+
+## Texte libre enrichi
+
+Onglet **Texte libre** (à côté de « Pictogrammes » et « QR code ») : un petit traitement de texte
+dont le contenu **remplace le nom, la formule et le complément** sur l'étiquette (flèches, couleurs,
+pictogrammes et QR restent disponibles).
+
+![Texte libre](docs/capture_texte_libre.png)
+
+- **Entrée** = nouvelle ligne.
+- **G / I / S / B** : gras, italique, souligné, barré (Ctrl+B, Ctrl+I, Ctrl+U). Sur une sélection, le
+  bouton ajoute le style, ou le retire s'il est déjà présent partout ; sans sélection, il s'applique
+  au texte tapé ensuite. La saisie reprend le style du caractère précédent.
+- **Taille** en points pour la sélection ; **Auto** = taille ajustée automatiquement à la hauteur de
+  l'étiquette. Si les tailles choisies ne tiennent pas, le texte est réduit proportionnellement
+  (avertissement dans l'aperçu) : il ne déborde jamais.
+- **Alignement** : centré, à gauche ou à droite.
+- En CSV : colonne `texte_libre` avec les balises `[gras]`, `[italique]`, `[souligne]`, `[barre]`,
+  `[taille=N]` (sauts de ligne : Alt+Entrée dans Excel ou `\n`), colonne `alignement`.
+  En ligne de commande : `--texte "[gras]Compteur EDI[/gras]\nAlarme si > 14 °f"`.
 
 ## Enregistrer et imprimer
 
@@ -91,6 +123,11 @@ envoie directement à l'imprimante choisie, **en taille réelle (100 %)** :
   Page = étiquette + **5 mm en haut et en bas**, **0 mm à gauche et à droite** (réglable dans la
   fenêtre ; les mêmes marges servent aux PDF). Les étiquettes de tailles différentes partent en
   travaux successifs (un par format), dans l'ordre de la liste.
+- **Largeur du rouleau** : indiquez la largeur réelle de vos étiquettes / de votre rouleau.
+  Si l'étiquette + marges est plus large que le rouleau, ses bords — donc les **traits haut et bas
+  du contour** — tombent hors du support et sont rognés, quelle que soit la marge. Avec
+  « Adapter la hauteur au rouleau » (coché par défaut), la hauteur des étiquettes concernées est
+  réduite automatiquement (l'aperçu indique de combien) et l'étiquette est centrée sur le rouleau.
 - **Planche A4/A3** : pour imprimantes de bureau.
 - **Rotation** : *Auto* pivote seulement les étiquettes plus larges que la tête d'impression
   (108 mm sur TSC TC210), *90°* les pivote toutes.
@@ -206,6 +243,8 @@ etiquettes/
 ├── lot.py            import/export CSV
 ├── registre.py       registre des identifiants QR uniques
 ├── impression.py     impression directe (Windows / CUPS) au format calculé
+├── texte_riche.py    texte libre enrichi : balisage, analyse, conversion
+├── editeur_riche.py  éditeur de texte enrichi de l'interface
 ├── tspl.py           langage TSC (TSPL) : découpe, support, densité, fichiers .prn
 ├── dialogues.py      fenêtres Imprimer et Fichier enregistré
 ├── ui_commun.py      éléments d'interface partagés (info-bulles, ouverture de fichiers)
@@ -213,6 +252,7 @@ etiquettes/
 ├── __main__.py       ligne de commande
 ├── data/             catalogue.json, referentiels.json
 └── assets/           pictogrammes, police Liberation Sans (OFL), icône
+Procedure_utilisation_v2.8.pdf  procédure illustrée pour débutant
 tests/                tests automatiques (python -m pytest)
 archive/legacy_latex/ ancienne version LaTeX (référence)
 ```

@@ -13,6 +13,8 @@ from PIL import ImageDraw, ImageTk
 from . import impression, registre, tspl
 from .rendu_image import rendre_page
 from .rendu_pdf import (
+    adapter_au_rouleau,
+    centrer_sur_rouleau,
     ecrire_pdf,
     pages_planche,
     pages_unitaires,
@@ -64,13 +66,13 @@ def _icone(nom: str, clair: bool = False, taille: int = 18) -> ImageTk.PhotoImag
 
 
 class Icones:
-    def __init__(self) -> None:
-        self.disque = _icone("disque")
-        self.disque_clair = _icone("disque", clair=True)
-        self.imprimante = _icone("imprimante")
-        self.image = _icone("image")
-        self.dossier = _icone("dossier")
-        self.ok = _icone("ok", taille=40)
+    def __init__(self, taille: int = 18) -> None:
+        self.disque = _icone("disque", taille=taille)
+        self.disque_clair = _icone("disque", clair=True, taille=taille)
+        self.imprimante = _icone("imprimante", taille=taille)
+        self.image = _icone("image", taille=taille)
+        self.dossier = _icone("dossier", taille=taille)
+        self.ok = _icone("ok", taille=round(taille * 40 / 18))
 
 
 def ouvrir_dossier(chemin: Path) -> None:
@@ -170,6 +172,7 @@ class DialogueImpression(tk.Toplevel):
     def __init__(self, app, source: str = "courante") -> None:
         super().__init__(app)
         self.app = app
+        self.APERCU_L, self.APERCU_H = app.px(380), app.px(230)
         self.title("Imprimer")
         self.configure(padx=14, pady=12, bg="white")
         self.resizable(False, False)
@@ -199,6 +202,8 @@ class DialogueImpression(tk.Toplevel):
         self.v_densite = tk.StringVar(value=str(r.get("densite", 8)))
         self.v_largeur_support = tk.StringVar(value=str(r.get("largeur_support_mm", 0)))
         self.v_tramage = tk.BooleanVar(value=r.get("tramage", True))
+        self.v_adapter = tk.BooleanVar(value=r.get("adapter_rouleau", True))
+        self.avert_rouleau: list[str] = []
         self.v_info = tk.StringVar()
         self.v_page = tk.StringVar()
 
@@ -208,7 +213,7 @@ class DialogueImpression(tk.Toplevel):
             self.v_methode.set("tspl" if _est_tsc(self.v_imprimante.get()) else "pilote")
         for v in (self.v_source, self.v_mode, self.v_format, self.v_orientation, self.v_traits, self.v_optimiser,
                   self.v_rotation, self.v_methode, self.v_decoupe, self.v_support, self.v_espace, self.v_dpi,
-                  self.v_densite, self.v_largeur_support, self.v_tramage):
+                  self.v_densite, self.v_largeur_support, self.v_tramage, self.v_adapter):
             v.trace_add("write", lambda *_: self._planifier())
         # Variables de la fenêtre principale : abonnements à retirer à la fermeture (sinon fuite + erreurs)
         self._abonnements = [(v, v.trace_add("write", lambda *_: self._planifier()))
@@ -261,8 +266,23 @@ class DialogueImpression(tk.Toplevel):
         titre(g, "Format de page", 6)
         ttk.Radiobutton(g, text="Format calculé : une étiquette par page", value="Une par page",
                         variable=self.v_mode).grid(row=7, column=0, columnspan=4, sticky="w")
-        mg = ttk.Frame(g, style="Panneau.TFrame")
-        mg.grid(row=8, column=0, columnspan=4, sticky="w", padx=(22, 0))
+        mgc = ttk.Frame(g, style="Panneau.TFrame")
+        mgc.grid(row=8, column=0, columnspan=4, sticky="w", padx=(22, 0))
+        mg = ttk.Frame(mgc, style="Panneau.TFrame")
+        mg.pack(anchor="w")
+        rl = ttk.Frame(mgc, style="Panneau.TFrame")
+        rl.pack(anchor="w", pady=(4, 0))
+        ttk.Label(rl, text="Largeur du rouleau :", background=B).pack(side="left")
+        self.sp_rouleau = ttk.Spinbox(rl, textvariable=self.v_largeur_support, from_=0, to=300, increment=1, width=5)
+        self.sp_rouleau.pack(side="left", padx=3)
+        ttk.Label(rl, text="mm", background=B).pack(side="left")
+        self.chk_adapter = ttk.Checkbutton(rl, text="Adapter la hauteur au rouleau", variable=self.v_adapter)
+        self.chk_adapter.pack(side="left", padx=(10, 0))
+        InfoBulle(self.sp_rouleau, "Largeur réelle du rouleau d'étiquettes (0 = non précisée).\n"
+                  "Si l'étiquette + marges est plus large que le rouleau, ses bords — et donc les traits\n"
+                  "du contour — tombent hors du support et sont rognés.")
+        InfoBulle(self.chk_adapter, "Réduit automatiquement la hauteur des étiquettes trop larges pour le rouleau\n"
+                  "(marges comprises) et les centre sur le rouleau.")
         ttk.Label(mg, text="Marges : haut/bas", background=B).pack(side="left")
         self.sp_hb = ttk.Spinbox(mg, textvariable=self.app.v_marge_hb, from_=0, to=20, increment=0.5, width=4)
         self.sp_hb.pack(side="left", padx=3)
@@ -335,11 +355,7 @@ class DialogueImpression(tk.Toplevel):
         self.w_tspl[-1].pack(side="left")
         self.w_tspl.append(ttk.Checkbutton(dens, text="Tramer les couleurs", variable=self.v_tramage))
         self.w_tspl[-1].pack(side="left", padx=10)
-        lab("Largeur rouleau :", 4, 1)
-        self.w_tspl.append(ttk.Spinbox(t, textvariable=self.v_largeur_support, from_=0, to=108, increment=1, width=5))
-        self.w_tspl[-1].grid(row=1, column=5, sticky="w", pady=(4, 0))
         InfoBulle_ = InfoBulle
-        InfoBulle_(self.w_tspl[-1], "0 = largeur de l'étiquette. Sinon, l'étiquette est centrée sur le rouleau.")
         InfoBulle_(self.w_tspl[1], "Rouleau continu : chaque étiquette est coupée à sa longueur exacte.\n"
                    "Espace / marque noire : étiquettes pré-découpées sur support.")
 
@@ -393,6 +409,12 @@ class DialogueImpression(tk.Toplevel):
     def _cle(self, dico: dict, libelle: str) -> str:
         return next(k for k, v in dico.items() if v == libelle)
 
+    def _rouleau(self) -> float:
+        try:
+            return max(0.0, float(self.v_largeur_support.get().replace(",", ".")))
+        except ValueError:
+            return 0.0
+
     def reglages_tspl(self) -> tspl.ReglagesTSPL:
         def nombre(v, d):
             try:
@@ -404,7 +426,7 @@ class DialogueImpression(tk.Toplevel):
             dpi=dpi, largeur_tete_mm=108.0 if dpi <= 203 else 105.6,
             decoupe=self._cle(tspl.DECOUPES, self.v_decoupe.get()),
             support=self._cle(tspl.SUPPORTS, self.v_support.get()),
-            espace_mm=nombre(self.v_espace, 3), largeur_support_mm=nombre(self.v_largeur_support, 0),
+            espace_mm=nombre(self.v_espace, 3), largeur_support_mm=0.0,  # pages déjà centrées sur le rouleau
             densite=int(nombre(self.v_densite, 8)), tramage=self.v_tramage.get()).valider()
 
     def _rotation(self):
@@ -415,7 +437,8 @@ class DialogueImpression(tk.Toplevel):
         self.app.reglages_impression = {
             "methode": self.v_methode.get(), "rotation": self._cle(ROTATIONS, self.v_rotation.get()),
             "decoupe": r.decoupe, "support": r.support, "espace_mm": r.espace_mm, "dpi": r.dpi,
-            "densite": r.densite, "largeur_support_mm": r.largeur_support_mm, "tramage": r.tramage}
+            "densite": r.densite, "largeur_support_mm": self._rouleau(), "tramage": r.tramage,
+            "adapter_rouleau": self.v_adapter.get()}
 
     # ------------------------------------------------------------------ calcul
     def _planifier(self) -> None:
@@ -431,8 +454,11 @@ class DialogueImpression(tk.Toplevel):
         tsc = self.v_methode.get() == "tspl"
         for w in (self.cb_format, self.cb_orient):
             w.configure(state="readonly" if planche else "disabled")
-        for w in (self.chk_traits, self.sp_hb, self.sp_gd):
+        for w in (self.chk_traits, self.sp_hb, self.sp_gd, self.sp_rouleau, self.chk_adapter):
             w.state(["!disabled"] if (planche if w is self.chk_traits else not planche) else ["disabled"])
+        reg = self.reglages_tspl()
+        rouleau = 0.0 if planche else self._rouleau()
+        self.avert_rouleau = []
         for w in self.w_tspl:
             w.state(["!disabled"] if tsc else ["disabled"])
         try:
@@ -446,12 +472,20 @@ class DialogueImpression(tk.Toplevel):
                 self.pages = pages_planche(self.etiquettes, self.v_format.get(), paysage,
                                            traits_coupe=self.v_traits.get(), optimiser=self.v_optimiser.get())
             else:
-                self.pages = pages_unitaires(self.etiquettes, *self.app.marges())
+                etqs = self.etiquettes
+                if rouleau and self.v_adapter.get():
+                    etqs, self.avert_rouleau = adapter_au_rouleau(etqs, rouleau, *self.app.marges(),
+                                                                  self._rotation(), reg.largeur_tete_mm)
+                self.pages = pages_unitaires(etqs, *self.app.marges())
         except ValueError as exc:
             self._afficher_erreur(str(exc))
             return
-        reg = self.reglages_tspl()
         self.rots = rotations(self.pages, self._rotation(), reg.largeur_tete_mm)
+        depasse = []
+        if rouleau:
+            depasse = [p for p, rot in zip(self.pages, self.rots)
+                       if (p.hauteur if rot else p.largeur) > rouleau + 0.05]
+            self.pages = centrer_sur_rouleau(self.pages, self.rots, rouleau)
         self._erreur_tspl = ""
         if tsc:
             err = tspl.verifier(self.pages, self.rots, reg)
@@ -468,6 +502,15 @@ class DialogueImpression(tk.Toplevel):
                               "Conseil : référentiel « Monochrome ».")
         else:
             lignes.append("Impression en taille réelle (100 %), sans mise à l'échelle.")
+        lignes += [f"↘ {a}" for a in self.avert_rouleau[:3]]
+        if len(self.avert_rouleau) > 3:
+            lignes.append(f"↘ … et {len(self.avert_rouleau) - 3} autre(s) étiquette(s) réduite(s).")
+        if depasse:
+            lignes.append(f"⚠ {len(depasse)} page(s) plus large(s) que le rouleau de {rouleau:g} mm : les bords "
+                          "(traits du contour) seront rognés. Cochez « Adapter la hauteur au rouleau ».")
+        elif not planche and not rouleau:
+            lignes.append("Conseil : indiquez la largeur du rouleau, sinon une étiquette plus large que le support "
+                          "aura ses traits haut/bas rognés.")
         if self._erreur_tspl:
             lignes.append("⚠ " + self._erreur_tspl)
         self.v_info.set("\n".join(lignes))

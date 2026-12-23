@@ -27,6 +27,8 @@ from reportlab.pdfbase.ttfonts import TTFont
 
 from .modele import (
     FONT_BOLD,
+    FONT_BOLD_ITALIC,
+    FONT_ITALIC,
     FONT_REGULAR,
     Etiquette,
     charger_referentiels,
@@ -35,6 +37,11 @@ from .modele import (
 
 POLICE_GRAS = "EtqBold"
 POLICE_NORMALE = "EtqRegular"
+POLICE_ITALIQUE = "EtqItalic"
+POLICE_GRAS_ITALIQUE = "EtqBoldItalic"
+INTERLIGNE = 1.2  # avance d'une ligne de texte libre / corps (lignes de même taille)
+DESCENTE = 0.27   # part du corps sous la ligne de base (jambages, soulignement)
+MONTEE = INTERLIGNE - DESCENTE  # part du corps au-dessus, interlignage compris
 HAUTEUR_CAPITALES = 0.69  # hauteur des capitales / corps (Liberation Sans)
 QR_MARGE_MODULES = 4      # zone de silence exigée par ISO/IEC 18004
 QR_MODULE_MIN_MM = 0.35   # en dessous, lecture difficile avec un smartphone à distance
@@ -82,6 +89,13 @@ def _couper(texte: str, police: str, corps: float, largeur_max: float) -> list[s
 def enregistrer_polices() -> None:
     pdfmetrics.registerFont(TTFont(POLICE_GRAS, str(FONT_BOLD)))
     pdfmetrics.registerFont(TTFont(POLICE_NORMALE, str(FONT_REGULAR)))
+    pdfmetrics.registerFont(TTFont(POLICE_ITALIQUE, str(FONT_ITALIC)))
+    pdfmetrics.registerFont(TTFont(POLICE_GRAS_ITALIQUE, str(FONT_BOLD_ITALIC)))
+
+
+def police_pour(gras: bool, italique: bool) -> str:
+    return {(False, False): POLICE_NORMALE, (True, False): POLICE_GRAS,
+            (False, True): POLICE_ITALIQUE, (True, True): POLICE_GRAS_ITALIQUE}[(bool(gras), bool(italique))]
 
 
 # ---------------------------------------------------------------------------
@@ -222,9 +236,9 @@ def couleur_texte(fond: str) -> str:
 @lru_cache(maxsize=1)
 def _glyphes_disponibles() -> frozenset:
     enregistrer_polices()
-    gras = set(pdfmetrics.getFont(POLICE_GRAS).face.charToGlyph)
-    normal = set(pdfmetrics.getFont(POLICE_NORMALE).face.charToGlyph)
-    return frozenset(gras & normal)
+    jeux = [set(pdfmetrics.getFont(p).face.charToGlyph)
+            for p in (POLICE_GRAS, POLICE_NORMALE, POLICE_ITALIQUE, POLICE_GRAS_ITALIQUE)]
+    return frozenset(set.intersection(*jeux) | {ord("\n")})
 
 
 def remplacer_introuvables(texte: str) -> tuple[str, set[str]]:
@@ -240,7 +254,7 @@ def mettre_en_page(etq: Etiquette) -> Rendu:
     enregistrer_polices()
     manquants: set[str] = set()
     champs = {}
-    for champ in ("nom", "formule", "complement", "legende", "identifiant"):
+    for champ in ("nom", "formule", "complement", "legende", "identifiant", "texte_libre"):
         t, m = remplacer_introuvables(getattr(etq, champ))
         manquants |= m
         champs[champ] = t
@@ -256,6 +270,73 @@ def mettre_en_page(etq: Etiquette) -> Rendu:
         rendu.avertissements.insert(0, "Caractères non imprimables avec la police, remplacés par « ? » : "
                                     + " ".join(sorted(manquants)))
     return rendu
+
+
+# ---------------------------------------------------------------------------
+# Texte libre enrichi
+# ---------------------------------------------------------------------------
+class BlocRiche:
+    """Mise en page d'un texte libre (plusieurs lignes, tailles et styles mélangés).
+
+    ``corps_max`` : corps automatique maximal (mm) ; ``hauteur_dispo`` : hauteur utilisable (mm).
+    Les tailles automatiques se répartissent la hauteur ; si des tailles imposées ne tiennent pas,
+    tout le bloc est réduit proportionnellement (avertissement) pour ne jamais déborder.
+    """
+
+    def __init__(self, balisage: str, H: float, corps_max: float, hauteur_dispo: float, avert: list) -> None:
+        from .texte_riche import PT_EN_MM, analyser
+        self.lignes = analyser(balisage)
+        n = max(1, len(self.lignes))
+        auto = min(corps_max, hauteur_dispo / (HAUTEUR_CAPITALES + DESCENTE + (n - 1) * INTERLIGNE))
+        self._corps = [[(s.taille_pt * PT_EN_MM) if s.taille_pt else auto for s in l] for l in self.lignes]
+        self._corps_ligne = [max(c) if c else auto for c in self._corps]
+        h = self._hauteur()
+        if h > hauteur_dispo:
+            f = hauteur_dispo / h
+            self._corps = [[c * f for c in l] for l in self._corps]
+            self._corps_ligne = [c * f for c in self._corps_ligne]
+            avert.append(f"Texte libre réduit à {f * 100:.0f} % pour tenir dans la hauteur de l'étiquette "
+                         f"(augmentez la hauteur pour garder les tailles demandées).")
+        self.hauteur = self._hauteur()
+        self._larg = [sum(_largeur(s.texte, police_pour(s.gras, s.italique), c) for s, c in zip(l, cs))
+                      for l, cs in zip(self.lignes, self._corps)]
+        self.largeur = max(self._larg, default=0.0)
+
+    def _avance(self, i: int) -> float:
+        """Distance entre les lignes de base i-1 et i : bas de la ligne précédente + haut de la suivante
+        (une petite ligne après une grande ne la chevauche pas)."""
+        cl = self._corps_ligne
+        return DESCENTE * cl[i - 1] + MONTEE * cl[i]
+
+    def _hauteur(self) -> float:
+        cl = self._corps_ligne
+        return HAUTEUR_CAPITALES * cl[0] + sum(self._avance(i) for i in range(1, len(cl))) + DESCENTE * cl[-1]
+
+    def dessiner(self, x0: float, largeur_zone: float, y_centre: float, couleur: str, alignement: str) -> list:
+        prims: list = []
+        y = y_centre + self.hauteur / 2 - HAUTEUR_CAPITALES * self._corps_ligne[0]
+        for i, (ligne, corps, larg) in enumerate(zip(self.lignes, self._corps, self._larg)):
+            if i:
+                y -= self._avance(i)
+            if alignement == "gauche":
+                x = x0
+            elif alignement == "droite":
+                x = x0 + largeur_zone - larg
+            else:
+                x = x0 + (largeur_zone - larg) / 2
+            for s, c in zip(ligne, corps):
+                police = police_pour(s.gras, s.italique)
+                w = _largeur(s.texte, police, c)
+                prims.append(Texte(x, y, s.texte, police, c, couleur))
+                ep = max(0.12, 0.07 * c)
+                if s.souligne:
+                    yy = y - 0.13 * c
+                    prims.append(Polygone(((x, yy), (x + w, yy)), None, couleur, ep))
+                if s.barre:
+                    yy = y + 0.30 * c
+                    prims.append(Polygone(((x, yy), (x + w, yy)), None, couleur, ep))
+                x += w
+        return prims
 
 
 def _verifier_qr(qr: CodeQR, avert: list) -> None:
@@ -299,6 +380,9 @@ def _page_tuyauterie(etq: Etiquette) -> Rendu:
     l1 = _largeur(etq.nom, POLICE_GRAS, corps1)
     l2 = sum(_largeur(t, p, c) for t, p, c, _ in runs2)
     largeur_texte = max(l1, l2)
+    riche = BlocRiche(etq.texte_libre, H, 0.42 * H, 0.86 * H, avert) if etq.texte_libre else None
+    if riche:
+        largeur_texte = riche.largeur
 
     # --- Zones ----------------------------------------------------------------
     marge_txt = 0.22 * H
@@ -390,6 +474,10 @@ def _page_tuyauterie(etq: Etiquette) -> Rendu:
                 y -= 0.07 * H
 
     # --- Texte centré dans la zone d'identification ---------------------------
+    if riche:
+        prims += riche.dessiner(x_id + marge_txt, l_id - 2 * marge_txt, H / 2, col_txt, etq.alignement)
+        prims.append(Polygone(sil_t, None, col_contour, ep_contour, ferme=True))
+        return Rendu(W, H, prims, avert)
     cx = x_id + l_id / 2
     cap1 = HAUTEUR_CAPITALES * corps1
     if deux_lignes:
@@ -428,7 +516,7 @@ def _page_qr(etq: Etiquette) -> Rendu:
     ecart = 0.06 * H
     runs2 = _runs_ligne2(etq, c_l2)
     afficher_id = bool(etq.identifiant and etq.afficher_id)
-    a_du_texte = bool(etq.nom or runs2 or etq.legende or afficher_id)
+    a_du_texte = bool(etq.nom or runs2 or etq.legende or afficher_id or etq.texte_libre)
 
     cote_qr = 0.92 * H
     if not a_du_texte:  # QR seul
@@ -442,6 +530,31 @@ def _page_qr(etq: Etiquette) -> Rendu:
     couleur_bande = couleur_groupe(etq.referentiel, etq.groupe) if ref.get("couleurs") else noir
     x_qr = bande + 0.02 * H
     x_t = x_qr + cote_qr + 0.02 * H  # la zone de silence du QR sert déjà d'espacement
+
+    if etq.texte_libre:
+        # Texte libre : il remplace désignation / complément / légende dans la colonne de texte
+        riche = BlocRiche(etq.texte_libre, H, c_nom, H - 0.16 * H, avert)
+        n = len(etq.pictos)
+        s_p, g_p = 0.42 * H, 0.04 * H
+        cols = (n + 1) // 2
+        l_pict = (0.06 * H + cols * s_p + (cols - 1) * g_p) if n else 0.0
+        W = max(x_t + riche.largeur + 0.08 * H + l_pict, float(etq.largeur_min_mm or 0))
+        cadre = ((0.0, 0.0), (W, 0.0), (W, H), (0.0, H))
+        prims = [Polygone(cadre, "#FFFFFF"), Polygone(((0, 0), (bande, 0), (bande, H), (0, H)), couleur_bande)]
+        qr = CodeQR(x_qr, (H - cote_qr) / 2, cote_qr, matrice_qr(etq.donnees_qr()))
+        prims.append(qr)
+        _verifier_qr(qr, avert)
+        zone = W - x_t - 0.08 * H - l_pict
+        prims += riche.dessiner(x_t, zone, H / 2, noir, etq.alignement if etq.alignement != "centre" else "gauche")
+        if n:
+            x0 = W - 0.06 * H - (cols * s_p + (cols - 1) * g_p)
+            rangees = 2 if n > 1 else 1
+            y_haut = H / 2 + (rangees * s_p + (rangees - 1) * g_p) / 2
+            for i, picto in enumerate(etq.pictos):
+                col, rg = i // 2, i % 2
+                prims.append(Image(picto, x0 + col * (s_p + g_p), y_haut - (rg + 1) * s_p - rg * g_p, s_p))
+        prims.append(Polygone(cadre, None, noir, ep, ferme=True))
+        return Rendu(W, H, prims, avert)
 
     l_nom = _largeur(etq.nom, POLICE_GRAS, c_nom) if etq.nom else 0.0
     l_l2 = sum(_largeur(t, p, c) for t, p, c, _ in runs2)

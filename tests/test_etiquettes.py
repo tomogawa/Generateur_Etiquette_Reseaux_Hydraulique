@@ -152,9 +152,9 @@ def test_csv_produit_catalogue_et_erreurs(tmp_path: Path):
     assert len(erreurs) == 1 and erreurs[0].startswith("ligne 3")
 
 
-def test_exemple_fourni():
+def test_exemple_fourni(registre_temp):
     etqs, erreurs = lire_csv(Path(__file__).parent.parent / "exemples" / "lot_exemple.csv")
-    assert not erreurs and len(etqs) == 11
+    assert not erreurs and len(etqs) == 12
 
 
 # --- QR codes ---------------------------------------------------------------
@@ -703,5 +703,156 @@ def test_petit_ecran_formulaire_accessible(tmp_path, monkeypatch):
         app.update()
         y = app.btn_ajouter.winfo_rooty() - f.canvas.winfo_rooty()
         assert 0 <= y <= f.canvas.winfo_height() - app.btn_ajouter.winfo_height()  # dernier bouton atteignable
+    finally:
+        app._quitter()
+
+
+# --- v2.8 : texte libre enrichi, rouleau, affichage mis à l'échelle ------------------
+TEXTE = ("[gras]Compteur EDI[/gras]\nAlarme si [souligne]> 14 °f[/souligne] ou [barre]hors[/barre] échelle\n"
+         "[taille=9][italique]Appeler l'astreinte PUS[/italique][/taille]")
+
+
+def test_texte_riche_aller_retour():
+    from etiquettes.texte_riche import analyser, serialiser, texte_brut
+    lignes = analyser(TEXTE)
+    assert len(lignes) == 3 and lignes[0][0].gras and lignes[2][0].italique and lignes[2][0].taille_pt == 9
+    assert analyser(serialiser(lignes)) == lignes
+    assert texte_brut(TEXTE).split("\n")[1] == "Alarme si > 14 °f ou hors échelle"
+    assert texte_brut("crochet [[x]") == "crochet [x]"
+    assert analyser("[b]x[/b][taille=999]y")[0][1].taille_pt == 200      # alias + borne
+    assert analyser("[gras]non fermé")[0][0].gras                         # tolérant
+
+
+def test_texte_libre_rendu():
+    from etiquettes.mise_en_page import POLICE_GRAS, POLICE_ITALIQUE
+    e = Etiquette("", texte_libre=TEXTE, referentiel="mono", sens="aucun", hauteur_mm=40).valider()
+    assert e.libelle == "Compteur EDI" and e.nom_fichier() == "Compteur_EDI"
+    r = mettre_en_page(e)
+    textes = [p for p in r.primitives if isinstance(p, Texte)]
+    assert {p.police for p in textes} >= {POLICE_GRAS, POLICE_ITALIQUE}
+    assert all(0 < p.y < r.hauteur and p.x >= 0 for p in textes)          # rien ne déborde
+    traits = [p for p in r.primitives if hasattr(p, "points") and len(p.points) == 2 and p.contour
+              and abs(p.points[0][1] - p.points[1][1]) < 1e-9]
+    assert len(traits) == 2                                                # souligné + barré
+    lignes = sorted({round(p.y, 2) for p in textes}, reverse=True)
+    assert len(lignes) == 3 and lignes[0] - lignes[1] > 0 and lignes[1] - lignes[2] > 0
+
+
+def test_texte_libre_trop_grand_reduit():
+    e = Etiquette("", texte_libre="[taille=80]ÉNORME[/taille]\nsuite", hauteur_mm=26, referentiel="mono").valider()
+    r = mettre_en_page(e)
+    assert any("réduit" in a for a in r.avertissements)
+    assert all(0 < p.y < r.hauteur for p in r.primitives if isinstance(p, Texte))
+
+
+@pytest.mark.parametrize("align", ["gauche", "centre", "droite"])
+def test_texte_libre_alignement(align):
+    e = Etiquette("", texte_libre="court\nune ligne beaucoup plus longue", alignement=align, sens="aucun",
+                  referentiel="mono", hauteur_mm=30).valider()
+    t = [p for p in mettre_en_page(e).primitives if isinstance(p, Texte)]
+    court, long_ = t[0], t[1]
+    if align == "gauche":
+        assert court.x == pytest.approx(long_.x)
+    else:
+        assert court.x > long_.x
+
+
+def test_texte_libre_csv_et_validation(tmp_path):
+    e = Etiquette("", texte_libre=TEXTE, alignement="gauche").valider()
+    relu, err = lire_csv(ecrire_csv([e], tmp_path / "t.csv"))
+    assert not err and relu[0].texte_libre == e.texte_libre and relu[0].alignement == "gauche"
+    with pytest.raises(ValueError, match="texte libre"):
+        Etiquette("").valider()
+    with pytest.raises(ValueError, match="Alignement"):
+        Etiquette("x", alignement="justifie").valider()
+    assert Etiquette("", texte_libre="\n\n  [gras][/gras]\nA\t B  \n\n").valider().texte_libre == "A  B"
+
+
+def test_adaptation_au_rouleau():
+    from etiquettes.rendu_pdf import adapter_au_rouleau, centrer_sur_rouleau, pages_unitaires, rotations
+    e = Etiquette("Compteur EDI", complement="Alarme si > 14 °f ou hors échelle", groupe="eau", hauteur_mm=50,
+                  referentiel="mono").valider()
+    p = pages_unitaires([e], 5, 0)[0]
+    assert p.hauteur > 50                                   # sans rouleau : page plus large que 50 mm -> traits rognés
+    ad, av = adapter_au_rouleau([e], 50, 5, 0)
+    assert ad[0].hauteur_mm < 50 and av and e.hauteur_mm == 50        # l'original n'est pas modifié
+    pages = pages_unitaires(ad, 5, 0)
+    rots = rotations(pages, "auto", 108)
+    assert (pages[0].hauteur if rots[0] else pages[0].largeur) <= 50.05
+    centree = centrer_sur_rouleau(pages, rots, 50)[0]
+    assert (centree.hauteur if rots[0] else centree.largeur) == pytest.approx(50)
+    r, x, y = centree.elements[0]
+    # marge identique des deux côtés du rouleau
+    if rots[0]:
+        assert y == pytest.approx(50 - y - r.hauteur - 2 * (r.primitives[-1].epaisseur / 2), abs=0.06)
+    assert adapter_au_rouleau([e], 0)[0][0] is e            # 0 = rouleau non précisé : inchangé
+    with pytest.raises(ValueError):
+        adapter_au_rouleau([e], 8, 5, 0)                     # rouleau plus étroit que les marges
+
+
+def _app_test(tmp_path, monkeypatch, echelle=None):
+    tk = pytest.importorskip("tkinter")
+    try:
+        r = tk.Tk()
+        r.destroy()
+    except tk.TclError:
+        pytest.skip("pas d'affichage disponible")
+    from etiquettes import gui, modele
+    monkeypatch.setattr(gui, "USER_DIR", tmp_path)
+    monkeypatch.setattr(gui, "FICHIER_SESSION", tmp_path / "session.json")
+    monkeypatch.setattr(modele, "USER_DIR", tmp_path)
+    if echelle:
+        init = tk.Tk.__init__
+
+        def init_echelle(self, *a, **k):
+            init(self, *a, **k)
+            self.tk.call("tk", "scaling", echelle)
+        monkeypatch.setattr(tk.Tk, "__init__", init_echelle)
+    return gui.Application()
+
+
+def test_editeur_riche_saisie(tmp_path, monkeypatch):
+    app = _app_test(tmp_path, monkeypatch)
+    try:
+        ed, t = app.editeur, app.editeur.texte
+
+        def taper(txt):
+            for c in txt:
+                ed._touche(type("E", (), {"state": 0, "char": c})())
+        taper("Titre")
+        t.tag_add("sel", "1.0", "1.end")
+        ed.basculer("gras")
+        t.tag_remove("sel", "1.0", "end")
+        t.mark_set("insert", "end -1c")
+        ed._suivre_curseur()
+        assert "gras" in ed._style_saisie                    # la saisie continue en gras
+        ed.basculer("gras")
+        t.insert("insert", "\n")
+        ed.v_taille.set("12")
+        ed.appliquer_taille()
+        ed.basculer("souligne")
+        taper("ligne 2")
+        ed._appliquer()
+        assert app.v_texte_libre.get() == "[gras]Titre[/gras]\n[taille=12][souligne]ligne 2[/souligne][/taille]"
+        app._ajouter_ou_maj()
+        assert app.liste[-1].libelle == "Titre"
+        ed.charger("")
+        app.tree.selection_set(str(len(app.liste) - 1))
+        app._editer_selection()
+        assert ed.balisage() == app.liste[-1].texte_libre    # rechargement fidèle
+    finally:
+        app._quitter()
+
+
+def test_liste_lisible_avec_mise_a_echelle(tmp_path, monkeypatch):
+    """Windows 150 % : la hauteur des lignes de la liste suit la police (plus de chevauchement)."""
+    import tkinter.font as tkfont
+    from tkinter import ttk
+    app = _app_test(tmp_path, monkeypatch, echelle=2.0)
+    try:
+        assert app.echelle == pytest.approx(1.5, abs=0.01)
+        hauteur = int(ttk.Style(app).lookup("Treeview", "rowheight"))
+        assert hauteur >= tkfont.Font(app, font=app.police_base).metrics("linespace") + 4
+        assert app.icones.disque.width() == app.px(18)
     finally:
         app._quitter()

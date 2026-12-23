@@ -1,6 +1,7 @@
 """Rendu PDF vectoriel (ReportLab) : étiquette seule, une par page, ou planche imposée."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -25,6 +26,8 @@ from .modele import Etiquette
 from .pictos import picto, px_pour_impression
 
 FORMATS = {"A4": A4, "A3": A3}
+MARGE_HB_DEFAUT = 5.0   # marge haut et bas d'une étiquette seule (mm) — 3 mm rognait les traits à l'impression
+MARGE_GD_DEFAUT = 0.0   # marge gauche et droite : au minimum (le contour reste entier)
 
 
 class _CacheImages:
@@ -194,6 +197,68 @@ def rotations(pages: list[Page], rotation, largeur_max_mm: float = 108.0) -> lis
     return [bool(rotation)] * len(pages)
 
 
+def adapter_au_rouleau(etiquettes: list[Etiquette], largeur_rouleau_mm: float, marge_hb: float = MARGE_HB_DEFAUT,
+                       marge_gd: float = MARGE_GD_DEFAUT, rotation="auto",
+                       largeur_max_mm: float = 108.0) -> tuple[list[Etiquette], list[str]]:
+    """Réduit la hauteur des étiquettes qui, marges comprises, sont plus larges que le rouleau.
+
+    Sans cela, la page envoyée déborde du support : l'imprimante la centre et les bords — donc les
+    traits du contour — tombent hors du rouleau (traits haut/bas « mangés »), quelle que soit la marge.
+    Retourne (copies adaptées, avertissements).
+    """
+    import dataclasses
+    if not largeur_rouleau_mm or largeur_rouleau_mm <= 0:
+        return list(etiquettes), []
+    sorties, avert = [], []
+    for e in etiquettes:
+        h = float(e.hauteur_mm)
+        copie = e
+        for _ in range(8):
+            p = pages_unitaires([dataclasses.replace(copie, quantite=1)], marge_hb, marge_gd)[0]
+            rot = rotations([p], rotation, largeur_max_mm)[0]
+            travers = p.hauteur if rot else p.largeur
+            if travers <= largeur_rouleau_mm + 0.05:
+                break
+            m = 2 * (marge_hb if rot else marge_gd)
+            utile_voulu, utile = largeur_rouleau_mm - m, travers - m
+            if utile_voulu <= 0:
+                raise ValueError(f"Rouleau de {largeur_rouleau_mm:g} mm trop étroit pour des marges de "
+                                 f"{m / 2:g} mm : réduisez les marges.")
+            nouvelle = math.floor(copie.hauteur_mm * utile_voulu / utile * 10 - 1e-9) / 10  # au 1/10 mm inférieur
+            if nouvelle < 10:
+                raise ValueError(f"« {e.libelle} » ne peut pas tenir dans un rouleau de {largeur_rouleau_mm:g} mm "
+                                 "(hauteur minimale 10 mm) : texte trop long, marges trop grandes ou rouleau trop étroit.")
+            copie = dataclasses.replace(copie, hauteur_mm=nouvelle)
+        if copie.hauteur_mm < h:
+            avert.append(f"« {e.libelle} » : hauteur réduite de {h:g} à {copie.hauteur_mm:g} mm pour tenir dans le "
+                         f"rouleau de {largeur_rouleau_mm:g} mm avec les marges.")
+        sorties.append(copie)
+    return sorties, avert
+
+
+def centrer_sur_rouleau(pages: list[Page], rots: list[bool], largeur_rouleau_mm: float) -> list[Page]:
+    """Élargit chaque page à la largeur du rouleau (dans le sens du travers) et y centre l'étiquette."""
+    if not largeur_rouleau_mm or largeur_rouleau_mm <= 0:
+        return pages
+    out = []
+    for p, rot in zip(pages, rots):
+        if p.format_papier:
+            out.append(p)
+            continue
+        if rot and p.hauteur < largeur_rouleau_mm:
+            d = (largeur_rouleau_mm - p.hauteur) / 2
+            np_ = Page(p.largeur, largeur_rouleau_mm, [(r, x, y + d) for r, x, y in p.elements],
+                       format_nom=f"{p.largeur:g} × {largeur_rouleau_mm:g} mm")
+        elif not rot and p.largeur < largeur_rouleau_mm:
+            d = (largeur_rouleau_mm - p.largeur) / 2
+            np_ = Page(largeur_rouleau_mm, p.hauteur, [(r, x + d, y) for r, x, y in p.elements],
+                       format_nom=f"{largeur_rouleau_mm:g} × {p.hauteur:g} mm")
+        else:
+            np_ = p
+        out.append(np_)
+    return out
+
+
 def resume_pages(pages: list[Page]) -> str:
     """Description lisible du ou des formats calculés."""
     formats: list[str] = []
@@ -204,8 +269,6 @@ def resume_pages(pages: list[Page]) -> str:
     return f"{len(pages)} page(s) — {txt}"
 
 
-MARGE_HB_DEFAUT = 5.0   # marge haut et bas d'une étiquette seule (mm) — 3 mm rognait les traits à l'impression
-MARGE_GD_DEFAUT = 0.0   # marge gauche et droite : au minimum (le contour reste entier)
 
 
 def pages_unitaires(etiquettes: list[Etiquette], marge_hb: float = MARGE_HB_DEFAUT,

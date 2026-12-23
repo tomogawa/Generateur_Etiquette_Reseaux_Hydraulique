@@ -22,6 +22,8 @@ FONTS_DIR = ASSETS_DIR / "fonts"
 DATA_DIR = PKG_DIR / "data"
 FONT_BOLD = FONTS_DIR / "LiberationSans-Bold.ttf"
 FONT_REGULAR = FONTS_DIR / "LiberationSans-Regular.ttf"
+FONT_ITALIC = FONTS_DIR / "LiberationSans-Italic.ttf"
+FONT_BOLD_ITALIC = FONTS_DIR / "LiberationSans-BoldItalic.ttf"
 
 # Dossier utilisateur (réglages, catalogue personnel, référentiels surchargés)
 USER_DIR = Path.home() / ".etiquettes_hydrauliques"
@@ -63,6 +65,7 @@ TYPES = {
     "qr": "Étiquette QR code (équipement, vanne, point de mesure…)",
 }
 QR_CONTENU_DEFAUT = "{id}"
+ALIGNEMENTS = {"centre": "Centré", "gauche": "À gauche", "droite": "À droite"}
 STYLES_FLECHE = {
     "separee": "Séparées",
     "integree": "Intégrée",
@@ -166,6 +169,9 @@ class Etiquette:
     legende: str = ""             # texte affiché à côté du QR ( | = retour à la ligne)
     afficher_id: bool = False     # imprime l'identifiant en clair à côté du QR
     style_fleche: str = "separee"  # "separee" (triangles détachés) ou "integree"
+    # --- Texte libre enrichi (remplace nom/formule/complément sur l'étiquette s'il est saisi) ---
+    texte_libre: str = ""         # balisage : voir texte_riche.py ([gras] [italique] [souligne] [barre] [taille=N])
+    alignement: str = "centre"    # "centre", "gauche" ou "droite"
 
     @property
     def avec_qr(self) -> bool:
@@ -183,8 +189,12 @@ class Etiquette:
     def valider(self) -> "Etiquette":
         for champ in ("nom", "formule", "complement", "legende", "identifiant", "qr_contenu"):
             setattr(self, champ, nettoyer_texte(getattr(self, champ)))
-        if not self.nom and self.type != "qr":  # une étiquette QR peut n'avoir aucun texte (QR seul)
-            raise ValueError("Le nom du fluide est obligatoire.")
+        from .texte_riche import nettoyer as nettoyer_riche
+        self.texte_libre = nettoyer_riche(self.texte_libre)
+        if self.alignement not in ALIGNEMENTS:
+            raise ValueError(f"Alignement inconnu : {self.alignement} (attendu : {', '.join(ALIGNEMENTS)})")
+        if not self.nom and not self.texte_libre and self.type != "qr":  # une étiquette QR peut n'avoir aucun texte (QR seul)
+            raise ValueError("Saisissez le nom du fluide ou un texte libre.")
         if self.sens not in SENS:
             raise ValueError(f"Sens inconnu : {self.sens} (attendu : {', '.join(SENS)})")
         self.hauteur_mm = nombre(self.hauteur_mm, "hauteur")
@@ -226,13 +236,20 @@ class Etiquette:
         return self
 
     @property
+    def texte_libre_brut(self) -> str:
+        from .texte_riche import texte_brut
+        return texte_brut(self.texte_libre) if self.texte_libre else ""
+
+    @property
     def signature(self) -> str:
         """Ce qui distingue deux étiquettes portant le même identifiant (contrôle des doublons)."""
-        return " | ".join(x for x in (self.nom, self.complement, self.legende) if x) or "(QR seul)"
+        libre = self.texte_libre_brut.replace("\n", " ")
+        return " | ".join(x for x in (self.nom, libre, self.complement, self.legende) if x) or "(QR seul)"
 
     @property
     def libelle(self) -> str:
-        return self.nom or self.legende.replace("|", " ") or f"QR {self.identifiant}".strip()
+        premiere = next((l.strip() for l in self.texte_libre_brut.split("\n") if l.strip()), "")
+        return self.nom or premiere or self.legende.replace("|", " ") or f"QR {self.identifiant}".strip()
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -244,7 +261,7 @@ class Etiquette:
 
     def nom_fichier(self) -> str:
         """Nom de fichier sûr (Windows/Linux) dérivé du nom du fluide."""
-        base = _sans_accents(self.nom or self.identifiant or "QR")
+        base = _sans_accents(self.libelle or "QR")
         base = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("._") or "etiquette"
         base = base[:80].rstrip("._")
         if base.split(".")[0].upper() in _NOMS_RESERVES_WINDOWS:  # CON.pdf, PRN.pdf… sont refusés par Windows

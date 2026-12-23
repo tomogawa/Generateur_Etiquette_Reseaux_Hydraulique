@@ -9,6 +9,7 @@ export_pdf/
 export_latex/
 *.pdf
 !exemples/*.pdf
+!Procedure_utilisation_*.pdf
 
 # ===== Python =====
 __pycache__/

@@ -10,6 +10,8 @@ Colonnes reconnues (en-tête obligatoire, ordre libre, séparateur ; ou , détec
 - ``pictos`` : codes ou noms séparés par | , ou espace (ex. ``GHS05|GHS07``).
 - ``type`` : ``tuyauterie`` (défaut) ou ``qr`` ; ``qr`` : oui/non pour ajouter un QR à une tuyauterie.
 - ``identifiant`` vide sur une ligne avec QR : un identifiant unique est attribué automatiquement.
+- ``texte_libre`` : texte enrichi remplaçant nom/formule ([gras] [italique] [souligne] [barre] [taille=N]) ;
+  sauts de ligne par Alt+Entrée dans Excel ou « \\n ». ``alignement`` : centre, gauche ou droite.
 - ``fleche`` : ``separee`` (triangles détachés, défaut) ou ``integree`` (pointe intégrée).
 - ``afficher_id`` : oui = identifiant écrit en clair à côté du QR (sinon seuls les textes saisis apparaissent).
 - ``qr_contenu`` : modèle du texte encodé, ex. ``https://gmao.site.fr/eq/{id}`` (défaut : ``{id}``).
@@ -34,10 +36,10 @@ from .modele import (
 ID_PROVISOIRE = "__a_attribuer__"
 
 COLONNES = ["nom", "formule", "complement", "groupe", "pictos", "sens", "hauteur", "quantite", "referentiel",
-            "type", "qr", "identifiant", "qr_contenu", "legende", "afficher_id", "fleche"]
+            "type", "qr", "identifiant", "qr_contenu", "legende", "afficher_id", "fleche", "texte_libre", "alignement"]
 _ALIAS = {"produit": "produit", "fluide": "nom", "complément": "complement", "quantité": "quantite",
           "hauteur_mm": "hauteur", "référentiel": "referentiel", "direction": "sens", "qte": "quantite",
-          "id": "identifiant", "légende": "legende", "contenu_qr": "qr_contenu", "url": "qr_contenu"}
+          "texte": "texte_libre", "texte libre": "texte_libre", "id": "identifiant", "légende": "legende", "contenu_qr": "qr_contenu", "url": "qr_contenu"}
 
 
 def _lire_texte(chemin: Path) -> str:
@@ -102,6 +104,8 @@ def lire_csv(chemin: str | Path, defauts: dict | None = None,
                 legende=row.get("legende", ""),
                 afficher_id=row.get("afficher_id", ""),
                 style_fleche=(row.get("fleche") or defauts.get("style_fleche", "separee")).lower(),
+                texte_libre=row.get("texte_libre", "").replace("\\n", "\n"),
+                alignement=(row.get("alignement") or "centre").lower().replace("é", "e"),
             )
             if isinstance(e.qr, str):
                 e.qr = e.qr.strip().lower() in ("1", "oui", "o", "x", "true", "vrai", "yes")
@@ -131,5 +135,5 @@ def ecrire_csv(etiquettes: list[Etiquette], chemin: str | Path) -> Path:
                         "|".join(PICTOS[p][0] for p in e.pictos), e.sens,
                         f"{e.hauteur_mm:g}", e.quantite, e.referentiel,
                         e.type, "oui" if e.qr else "", e.identifiant, e.qr_contenu, e.legende,
-                        "oui" if e.afficher_id else "", e.style_fleche]])
+                        "oui" if e.afficher_id else "", e.style_fleche, e.texte_libre, e.alignement]])
     return chemin

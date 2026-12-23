@@ -31,7 +31,8 @@ def _cmd_generer(a: argparse.Namespace) -> int:
 
     options = dict(sens=a.sens, hauteur_mm=a.hauteur, referentiel=a.referentiel, complement=a.complement or "",
                    type=a.type, qr=a.qr, identifiant=a.id or "", qr_contenu=a.qr_contenu, legende=a.legende or "",
-                   afficher_id=a.afficher_id, style_fleche=a.fleche)
+                   afficher_id=a.afficher_id, style_fleche=a.fleche,
+                   texte_libre=(a.texte or "").replace("\\n", "\n"), alignement=a.alignement)
     if a.produit:
         p = chercher_produit(a.produit)
         if not p:
@@ -157,6 +158,8 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--qr-contenu", default="{id}", help="texte encodé, ex. https://gmao/eq/{id}")
     g.add_argument("--legende", help="texte de légende à côté du QR ( | = retour à la ligne)")
     g.add_argument("--afficher-id", action="store_true", help="écrire l'identifiant en clair à côté du QR")
+    g.add_argument("--texte", help="texte libre enrichi, ex. \"[gras]Compteur[/gras]\\nAlarme [taille=9]PUS[/taille]\"")
+    g.add_argument("--alignement", choices=["centre", "gauche", "droite"], default="centre")
     _options_sortie(g)
     g.add_argument("-o", "--sortie")
     g.set_defaults(func=_cmd_generer)

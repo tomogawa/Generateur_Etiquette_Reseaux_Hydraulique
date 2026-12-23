@@ -16,6 +16,7 @@ from .dialogues import DialogueEnregistre, DialogueImpression, Icones, ouvrir_do
 from .lot import ecrire_csv, lire_csv
 from .mise_en_page import couleur_texte, mettre_en_page
 from .modele import (
+    ALIGNEMENTS,
     ASSETS_DIR,
     HAUTEURS_STD,
     PICTOS,
@@ -32,6 +33,7 @@ from .modele import nombre as lire_nombre
 from .pictos import picto
 from .rendu_image import exporter_png, rendre_image
 from .rendu_pdf import MARGE_HB_DEFAUT, ecrire_pdf, pages_planche, pages_unitaires, resume_pages
+from .editeur_riche import EditeurRiche
 from .ui_commun import CadreDefilant, InfoBulle, ouvrir
 
 # Palette de l'interface
@@ -79,7 +81,7 @@ class Application(tk.Tk):
         self.imprimante_preferee: str | None = None
         self._session_chargee = False
         self._styles()
-        self.icones = Icones()
+        self.icones = Icones(self.px(18))
         self._variables()
         self._construire()
         self._charger_session()
@@ -97,10 +99,25 @@ class Application(tk.Tk):
             except tk.TclError:
                 pass
 
+    @property
+    def echelle(self) -> float:
+        """Facteur d'agrandissement de l'écran (1,0 à 100 % ; 1,25 / 1,5 avec la mise à l'échelle Windows)."""
+        if not hasattr(self, "_echelle"):
+            try:
+                self._echelle = max(1.0, float(self.tk.call("tk", "scaling")) / (96 / 72))
+            except (tk.TclError, ValueError):
+                self._echelle = 1.0
+        return self._echelle
+
+    def px(self, n: float) -> int:
+        """Taille en pixels « 100 % » convertie à l'échelle de l'écran."""
+        return int(round(n * self.echelle))
+
     def _styles(self) -> None:
         s = ttk.Style(self)
         s.theme_use("clam")
         police = ("Segoe UI", 10) if sys.platform == "win32" else ("DejaVu Sans", 9)
+        self.police_base = police
         self.option_add("*Font", police)
         s.configure(".", background=C_FOND, foreground=C_TEXTE, font=police, bordercolor="#D1D5DB")
         s.configure("TFrame", background=C_FOND)
@@ -126,7 +143,13 @@ class Application(tk.Tk):
         s.configure("TNotebook", background=C_PANNEAU, borderwidth=0)
         s.configure("TNotebook.Tab", padding=(12, 4), background="#E5E7EB")
         s.map("TNotebook.Tab", background=[("selected", C_PANNEAU)], foreground=[("selected", C_ACCENT)])
-        s.configure("Treeview", rowheight=24, background="white", fieldbackground="white")
+        # Hauteur des lignes calculée depuis la police réelle : avec la mise à l'échelle Windows
+        # (125 / 150 %), une hauteur fixe en pixels fait se chevaucher les lignes de la liste.
+        import tkinter.font as tkfont
+        interligne = tkfont.Font(self, font=police).metrics("linespace")
+        s.configure("Treeview", rowheight=int(interligne * 1.5) + 2, background="white", fieldbackground="white",
+                    foreground=C_TEXTE)
+        s.configure("Treeview.Heading", foreground=C_TEXTE, padding=(4, self.px(3)))
         s.configure("Treeview.Heading", font=(police[0], police[1], "bold"), background="#E5E7EB")
         s.map("Treeview", background=[("selected", C_ACCENT)], foreground=[("selected", "white")])
 
@@ -150,6 +173,8 @@ class Application(tk.Tk):
         self.v_qr_contenu = tk.StringVar(value="{id}")
         self.v_legende = tk.StringVar()
         self.v_afficher_id = tk.BooleanVar(value=False)
+        self.v_texte_libre = tk.StringVar(value="")
+        self.v_alignement = tk.StringVar(value=ALIGNEMENTS["centre"])
         # marges des étiquettes seules (PDF et impression) + réglages TSC
         self.v_marge_hb = tk.StringVar(value=f"{MARGE_HB_DEFAUT:g}")
         self.v_marge_gd = tk.StringVar(value="0")
@@ -166,7 +191,7 @@ class Application(tk.Tk):
 
         for v in (self.v_nom, self.v_formule, self.v_complement, self.v_groupe, self.v_ref, self.v_sens,
                   self.v_hauteur, self.v_largeur_min, self.v_fleche, *self.v_pictos.values(), self.v_type, self.v_qr, self.v_id,
-                  self.v_qr_contenu, self.v_legende, self.v_afficher_id):
+                  self.v_qr_contenu, self.v_legende, self.v_afficher_id, self.v_texte_libre, self.v_alignement):
             v.trace_add("write", lambda *_: self._planifier_apercu())
 
     # ---------------------------------------------------------------- layout
@@ -225,7 +250,7 @@ class Application(tk.Tk):
         """Taille initiale adaptée à l'écran (portable 1366×768, mise à l'échelle Windows 125/150 %…)."""
         self.update_idletasks()
         ecran_l, ecran_h = self.winfo_screenwidth(), self.winfo_screenheight()
-        l, h = min(1260, ecran_l - 40), min(940, ecran_h - 90)  # 90 px : barre des tâches + titre
+        l, h = min(self.px(1260), ecran_l - 40), min(self.px(940), ecran_h - 90)  # 90 px : barre des tâches
         self.geometry(f"{l}x{h}+{max(0, (ecran_l - l) // 2)}+{max(0, (ecran_h - h - 60) // 2)}")
         self.minsize(min(860, l), min(520, h))
         if ecran_h < 900 and sys.platform == "win32":
@@ -244,10 +269,10 @@ class Application(tk.Tk):
         if total < 50:
             self.after(100, self._ajuster_separateur)
             return
-        liste_min = 190  # barre d'outils de la liste + quelques lignes
+        liste_min = self.px(190)  # barre d'outils de la liste + quelques lignes
         voulu = self._form.winfo_reqheight() + 4
         try:
-            self._pan.sashpos(0, max(220, min(voulu, total - liste_min)))
+            self._pan.sashpos(0, max(self.px(220), min(voulu, total - liste_min)))
         except tk.TclError:
             pass
 
@@ -255,8 +280,9 @@ class Application(tk.Tk):
         """Après un redimensionnement, la liste d'impression ne doit jamais disparaître."""
         try:
             total, pos = self._pan.winfo_height(), self._pan.sashpos(0)
-            if total > 300 and total - pos < 190:
-                self._pan.sashpos(0, max(220, total - 190))
+            mini = self.px(190)
+            if total > self.px(300) and total - pos < mini:
+                self._pan.sashpos(0, max(self.px(220), total - mini))
         except tk.TclError:
             pass
 
@@ -267,7 +293,11 @@ class Application(tk.Tk):
 
     def _entete_adaptative(self, ev) -> None:
         # écran étroit : le sous-titre normatif est masqué pour laisser la place aux boutons de type
-        large = ev.width >= 1180
+        # place nécessaire = titre + sous-titre + boutons de type (dépend de la police et de l'échelle)
+        besoin = sum(w.winfo_reqwidth() + 24 for w in ev.widget.winfo_children())
+        if not self._sous_titre_visible:
+            besoin += self._sous_titre.winfo_reqwidth() + 24
+        large = ev.width >= besoin
         if large != self._sous_titre_visible:
             if large:
                 self._sous_titre.pack(side="left", pady=10, after=self._titre)
@@ -305,7 +335,7 @@ class Application(tk.Tk):
         cadre_g.columnconfigure(0, weight=1)
         ttk.Combobox(cadre_g, textvariable=self.v_groupe, state="readonly",
                      values=list(self.groupes.values())).grid(row=0, column=0, sticky="ew")
-        self.pastille = tk.Canvas(cadre_g, width=22, height=22, highlightthickness=0, bg=C_PANNEAU)
+        self.pastille = tk.Canvas(cadre_g, width=self.px(22), height=self.px(22), highlightthickness=0, bg=C_PANNEAU)
         self.pastille.grid(row=0, column=1, padx=(6, 0))
         self._champ(f, 4, "Groupe de fluide", cadre_g, "Détermine la couleur de fond selon le référentiel choisi.")
 
@@ -346,8 +376,11 @@ class Application(tk.Tk):
         q = ttk.Frame(self.onglets, style="Panneau.TFrame", padding=(4, 6))
         self.onglets.add(q, text="QR code")
         self._construire_onglet_qr(q)
+        tl = ttk.Frame(self.onglets, style="Panneau.TFrame", padding=(6, 6))
+        self.onglets.add(tl, text="Texte libre")
+        self._construire_onglet_texte(tl)
         for i, (nom, (code, lib)) in enumerate(PICTOS.items()):
-            self._miniatures[nom] = ImageTk.PhotoImage(picto(nom, 34))
+            self._miniatures[nom] = ImageTk.PhotoImage(picto(nom, self.px(34)))
             b = ttk.Checkbutton(g, image=self._miniatures[nom], text=code, compound="top",
                                 variable=self.v_pictos[nom], style="Picto.Toolbutton")
             b.grid(row=i // 5, column=i % 5, padx=2, pady=2)
@@ -411,6 +444,30 @@ class Application(tk.Tk):
         b = ttk.Button(bas, text="Créer une série…", style="Outil.TButton", command=self._serie_qr)
         b.pack(side="right", padx=4)
         InfoBulle(b, "Ajoute N étiquettes identiques à la liste,\nchacune avec son propre identifiant unique")
+
+    def _construire_onglet_texte(self, parent) -> None:
+        self.editeur = EditeurRiche(parent, police_base=self.police_base, infobulle=InfoBulle,
+                                    au_changement=self._texte_libre_change)
+        self.editeur.pack(fill="both", expand=True)
+        bas = ttk.Frame(parent, style="Panneau.TFrame")
+        bas.pack(fill="x", pady=(4, 0))
+        ttk.Label(bas, text="Alignement :").pack(side="left")
+        ttk.Combobox(bas, textvariable=self.v_alignement, values=list(ALIGNEMENTS.values()), state="readonly",
+                     width=10).pack(side="left", padx=4)
+        b = ttk.Button(bas, text="Vider", style="Outil.TButton", command=lambda: (self.editeur.charger(""),
+                                                                                self.v_texte_libre.set("")))
+        b.pack(side="right")
+        ttk.Label(parent, text="Remplace le nom, la formule et le complément sur l'étiquette. "
+                               "Entrée = nouvelle ligne.", style="Discret.TLabel", wraplength=self.px(420)
+                  ).pack(anchor="w", pady=(4, 0))
+
+    def _texte_libre_change(self, balisage: str) -> None:
+        if balisage != self.v_texte_libre.get():
+            self.v_texte_libre.set(balisage)
+        try:
+            self.onglets.tab(2, text="Texte libre ●" if balisage.strip() else "Texte libre")
+        except tk.TclError:
+            pass
 
     def _maj_type(self) -> None:
         qr_seul = self.v_type.get() == "qr"
@@ -543,7 +600,8 @@ class Application(tk.Tk):
         self.tree = ttk.Treeview(cadre, columns=[c[0] for c in colonnes], show="headings", selectmode="extended")
         for cle, titre, larg in colonnes:
             self.tree.heading(cle, text=titre)
-            self.tree.column(cle, width=larg, anchor="center" if larg < 70 else "w", stretch=cle in ("nom", "complement"))
+            self.tree.column(cle, width=self.px(larg), anchor="center" if larg < 70 else "w",
+                             stretch=cle in ("nom", "complement"))
         sb = ttk.Scrollbar(cadre, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
@@ -581,7 +639,8 @@ class Application(tk.Tk):
                 raise
 
         e = Etiquette(
-            nom=self.v_nom.get().strip() or ("Nom du fluide" if brouillon and self.v_type.get() != "qr" else ""),
+            nom=self.v_nom.get().strip() or ("Nom du fluide" if brouillon and self.v_type.get() != "qr"
+                                             and not self.v_texte_libre.get().strip() else ""),
             formule=self.v_formule.get(),
             complement=self.v_complement.get(),
             groupe=self._cle_groupe(),
@@ -598,6 +657,8 @@ class Application(tk.Tk):
             legende=self.v_legende.get(),
             afficher_id=self.v_afficher_id.get(),
             style_fleche=next((k for k, v in STYLES_FLECHE.items() if v == self.v_fleche.get()), "separee"),
+            texte_libre=self.v_texte_libre.get(),
+            alignement=next((k for k, v in ALIGNEMENTS.items() if v == self.v_alignement.get()), "centre"),
         )
         if brouillon:
             e.hauteur_mm = min(300.0, max(10.0, e.hauteur_mm))
@@ -626,6 +687,9 @@ class Application(tk.Tk):
         self.v_legende.set(e.legende)
         self.v_afficher_id.set(bool(e.afficher_id))
         self.v_fleche.set(STYLES_FLECHE.get(e.style_fleche, STYLES_FLECHE["separee"]))
+        self.v_alignement.set(ALIGNEMENTS.get(e.alignement, ALIGNEMENTS["centre"]))
+        self.editeur.charger(e.texte_libre)
+        self.v_texte_libre.set(e.texte_libre)
 
     def _filtrer_catalogue(self, ev) -> None:
         if ev.keysym in ("Return", "Up", "Down", "Escape"):
@@ -646,6 +710,9 @@ class Application(tk.Tk):
         self.v_formule.set(prod.get("formule", ""))
         self.v_complement.set("")
         self.v_id.set("")  # nouveau produit = nouvelle étiquette = nouvel identifiant
+        if self.v_texte_libre.get():  # le texte libre remplacerait le nom du produit choisi
+            self.editeur.charger("")
+            self.v_texte_libre.set("")
         self.v_groupe.set(self.groupes.get(prod.get("groupe", "autre_liquide"), self.groupes["autre_liquide"]))
         for p, v in self.v_pictos.items():
             v.set(p in prod.get("pictos", []))
@@ -668,7 +735,7 @@ class Application(tk.Tk):
             return
         fond = couleur_groupe(e.referentiel, e.groupe)
         self.pastille.delete("all")
-        self.pastille.create_rectangle(2, 2, 20, 20, fill=fond, outline="#374151")
+        self.pastille.create_rectangle(2, 2, self.px(22) - 2, self.px(22) - 2, fill=fond, outline="#374151")
 
         r = mettre_en_page(e)
         cw, ch = max(50, self.canvas.winfo_width()), max(50, self.canvas.winfo_height())
@@ -677,7 +744,7 @@ class Application(tk.Tk):
         self._img_apercu = ImageTk.PhotoImage(img)
         self.canvas.delete("all")
         self.canvas.create_image(cw / 2, ch / 2, image=self._img_apercu)
-        if not self.v_nom.get().strip() and self.v_type.get() != "qr":
+        if not self.v_nom.get().strip() and self.v_type.get() != "qr" and not self.v_texte_libre.get():
             self.canvas.create_text(cw / 2, ch - 14, text="Saisissez un nom de fluide ou choisissez un produit du catalogue",
                                     fill=C_DISCRET)
 
@@ -687,6 +754,8 @@ class Application(tk.Tk):
         txt = "texte noir" if couleur_texte(fond) == "#000000" else "texte blanc"
         info = (f"Dimensions : {r.largeur:.0f} × {r.hauteur:.0f} mm   ·   {coul}, {txt}   ·   "
                 f"{len(e.pictos)} pictogramme(s)   ·   {ref['nom']}")
+        if e.texte_libre:
+            info += "\nTexte libre utilisé à la place du nom, de la formule et du complément."
         for a in r.avertissements:
             info += f"\n⚠ {a}"
         if e.avec_qr:
@@ -702,7 +771,7 @@ class Application(tk.Tk):
         self.tree.delete(*self.tree.get_children())
         for i, e in enumerate(self.liste):
             self.tree.insert("", "end", iid=str(i), values=(
-                e.nom or f"(QR seul) {e.legende.replace('|', ' ')}".strip(), e.formule, e.complement, self.groupes.get(e.groupe, e.groupe),
+                e.libelle if (e.nom or e.texte_libre) else f"(QR seul) {e.legende.replace('|', ' ')}".strip(), e.formule, e.complement, self.groupes.get(e.groupe, e.groupe),
                 " ".join(PICTOS[p][0] for p in e.pictos), ("▦ QR" if e.type == "qr" else {"droite": "→", "gauche": "←", "double": "↔", "aucun": "—"}[e.sens]),
                 f"{e.hauteur_mm:g}", e.quantite, e.identifiant if e.avec_qr else "", e.referentiel))
         if selection is not None and 0 <= selection < len(self.liste):
