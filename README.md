@@ -14,10 +14,10 @@ code couleur par famille de fluide, **sens d'écoulement**, nom + formule chimiq
 ## Nouveautés de la v2.13
 
 - **Eaux** : Eau brute, Eau industrielle et Eau de ville au catalogue ; ruban **vert** par défaut pour toutes les eaux.
-- **Fluides caloporteurs**, distincts des eaux : Eau chaude et Eau mitigée (`caloporteur_chaud`, ruban **rouge**), Eau
-  froide et Eau glacée (`caloporteur_froid`, ruban **bleu**). C'est un usage courant, pas la NF X08-100 : elle classe ces
+- **Fluides caloporteurs**, distincts des eaux : Eau chaude et Eau mitigée (`caloporteur_chaud`, ruban **orange**), Eau
+  froide et Eau glacée (`caloporteur_froid`, ruban **bleu**). La NF X08-100 classe ces
   fluides dans l'eau (fond vert-jaune), avec un anneau orangé-gris (chaud) ou violet (froid), et réserve le fond
-  rouge-orangé à l'incendie. Les référentiels en couleur gardent donc le vert.
+  rouge-orangé à l'incendie : le ruban rouge ne sert donc qu'à l'incendie. Les référentiels en couleur gardent donc le vert.
 
 ## Nouveautés de la v2.12
 

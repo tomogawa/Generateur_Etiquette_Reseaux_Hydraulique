@@ -1244,7 +1244,7 @@ def test_eaux_vertes_et_caloporteurs(tmp_path):
     noms = ["Eau brute", "Eau industrielle", "Eau de ville", "Eau chaude", "Eau mitigée", "Eau froide", "Eau glacée"]
     etqs, err = lire_csv(_csv(tmp_path, *(f"{n};50;" for n in noms), "Eau glacée;50;eau", "Boucle X;50;caloporteur_froid",
                               entete="produit;ruban;groupe\n"))
-    assert not err and [e.couleur for e in etqs] == ["vert"] * 3 + ["rouge"] * 2 + ["bleu"] * 4
+    assert not err and [e.couleur for e in etqs] == ["vert"] * 3 + ["orange"] * 2 + ["bleu"] * 4
     assert not any(e.formule for e in etqs)
     assert [e.groupe for e in etqs][3:7] == ["caloporteur_chaud"] * 2 + ["caloporteur_froid"] * 2
 

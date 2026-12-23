@@ -194,7 +194,7 @@ def note_csv():
                  ["**extinction**", "Réseaux et équipements incendie", "**caloporteur_chaud**", "Eau chaude, mitigée, chauffage"],
                  ["**caloporteur_froid**", "Eau froide, eau glacée", "", ""]], [17, 26, 20, 24]),
         *encadre("Couleur du ruban si la case est vide", "**Vert** : eaux. **Violet** : acides, bases, solvants et autres produits "
-                 "chimiques du catalogue. **Rouge** : incendie et caloporteur chaud. **Bleu** : caloporteur froid. Autres "
+                 "chimiques du catalogue. **Rouge** : incendie. **Orange** : caloporteur chaud. **Bleu** : caloporteur froid. Autres "
                  "familles : couleur demandée à l'impression.", False),
         *encadre("Attention", "Case **pictos** vide : les symboles du catalogue sont ajoutés. Vérifiez-les toujours avec la "
                  "section 2 de la FDS."),
