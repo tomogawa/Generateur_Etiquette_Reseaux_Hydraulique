@@ -145,15 +145,15 @@ def note_csv():
           "**Exporter CSV…** Vous obtenez un fichier avec toutes les colonnes."),
         p("2. Remplir le tableau dans Excel", H2),
         tableau([entete,
-                 ["Acide sulfurique", "", "96 % — L-101", "", "", "droite", "", "2", "mono", "26", "orange"],
+                 ["Acide sulfurique", "", "96 % — L-101", "", "", "droite", "", "2", "mono", "26", "violet"],
                  ["Eau déminéralisée", "", "Départ", "", "", "droite", "", "4", "mono", "50", "vert"],
-                 ["Eau glacée", "H2O", "Départ 7 °C", "eau", "", "droite", "", "3", "mono", "50", "vert"],
-                 ["Acide chlorhydrique", "", "33 %", "", "GHS05|GHS07", "droite", "", "1", "mono", "26", "orange"]],
+                 ["Eau glacée", "", "Départ 7 °C", "eau", "", "droite", "", "3", "mono", "50", "vert"],
+                 ["Acide chlorhydrique", "", "33 %", "", "GHS05|GHS07", "droite", "", "1", "mono", "26", "violet"]],
                 [15.5, 9.8, 13.8, 9.2, 9, 7.5, 9.6, 10, 12.2, 7.6, 9], clair=True),
         Spacer(1, 5),
         p("Avec le **ruban**, laissez la **hauteur** vide : le logiciel la calcule. Pour un produit du **catalogue** (lignes 1, "
           "2 et 4 de l'exemple), laissez vides la formule, le groupe et les pictos : le logiciel les remplit. Pour un **autre "
-          "produit** (l'eau glacée), remplissez-les vous-même."),
+          "produit** (l'eau glacée), remplissez au moins le groupe vous-même."),
         *encadre("Attention", "Le tableur transforme certaines saisies : 1/2 ou 12-5 deviennent des dates, 0012 devient 12. "
                  "Pour les garder telles quelles, tapez une **apostrophe** devant : '1/2, '12-5, '0012. Elle ne sera pas imprimée."),
         p("3. Enregistrer", H2),
@@ -169,14 +169,15 @@ def note_csv():
                  ["**complement**", "Concentration, n° de ligne, pression…", "Rien n'est imprimé"],
                  ["**groupe**", "La famille du fluide, qui donne la couleur : voir la liste ci-dessous",
                   "Repris du catalogue, sinon « Autres liquides »"],
-                 ["**pictos**", "GHS01 à GHS09, séparés par une barre : GHS05|GHS07. Pour n'en mettre aucun, écrivez **aucun**",
+                 ["**pictos**", "GHS01 à GHS09, séparés par une barre : GHS05|GHS07. Équipements incendie : F001 à F006. "
+                  "Pour n'en mettre aucun, écrivez **aucun**",
                   "Repris du catalogue"],
                  ["**sens**", "droite, gauche, double ou aucun", "Réglage affiché dans le logiciel"],
                  ["**ruban**", "Hauteur du ruban de l'imprimante : **26, 50 ou 100** (mm)",
                   "Celui des autres lignes, sinon réglage affiché dans le logiciel"],
                  ["**couleur**", "Couleur du ruban à charger : blanc, jaune, jaune orangé, orange, rouge, violet, bleu, bleu ciel, vert, "
                   "marron, ocre, gris, noir ou transparent. Elle ne change pas l'impression",
-                  "« Couleur non précisée » s'affiche à l'impression"],
+                  "Violet pour la chimie, rouge pour l'incendie ; sinon demandée à l'impression"],
                  ["**hauteur**", "**Laissez vide pour imprimer sur ruban.** Sinon, un nombre en mm, de 10 à 300",
                   "Hauteur adaptée au ruban"],
                  ["**quantite**", "Nombre d'exemplaires, de 1 à 1000", "1"],
@@ -192,7 +193,10 @@ def note_csv():
                  ["**air**", "Air comprimé", "**liquide_inflammable**", "Solvants, alcools"],
                  ["**gaz**", "Azote, CO2, argon…", "**huile**", "Huiles, combustibles liquides"],
                  ["**gaz_inflammable**", "Hydrogène, méthane, propane…", "**autre_liquide**", "Autres liquides"],
-                 ["**extinction**", "Réseau incendie", "", ""]], [17, 26, 20, 24]),
+                 ["**extinction**", "Réseaux et équipements incendie", "", ""]], [17, 26, 20, 24]),
+        *encadre("Noms abrégés reconnus", "**EDI** donne « Eau déionisée » avec EDI dessous, **EUP** donne « Eau ultrapure » avec "
+                 "EUP dessous. **Concentrat**, **Diluat** et les réseaux incendie (sprinkler, RIA, colonne sèche…) sont aussi "
+                 "au catalogue.", False),
         *encadre("Attention", "Une case **pictos** vide ne veut pas dire « aucun symbole » : pour un produit du catalogue, ses "
                  "symboles sont ajoutés. Vérifiez-les toujours avec la section 2 de la FDS."),
         PageBreak(),
@@ -216,7 +220,7 @@ def note_csv():
                  ["Un **son**, puis **Changez le ruban**", "Une fois l'imprimante arrêtée, chargez le ruban demandé, puis validez. "
                   "Rien ne s'imprime avant."]], [30, 54]),
         *encadre("Astuce", "Testez d'abord avec le modèle, sans rien changer. Vous devez obtenir **5 lignes et 12 étiquettes**, "
-                 "comme sur l'image, en 2 lots : 26 mm orange et 50 mm vert.", False),
+                 "comme sur l'image, en 2 lots : 26 mm violet et 50 mm vert.", False),
         *encadre("Attention", "L'import **ajoute** les lignes à la suite. N'importez pas deux fois le même fichier : les étiquettes "
                  "seraient en double. Cliquez sur **Vider** (repère 5) une fois la liste imprimée."),
         PageBreak(),
@@ -229,7 +233,7 @@ def note_csv():
                  ["Groupe de fluide inconnu", "Recopiez le mot exact du tableau des groupes, en minuscules : **eau**, et non Eau."],
                  ["Sens inconnu", "Écrivez droite, gauche, double ou aucun."],
                  ["Référentiel inconnu", "Écrivez iso20560, nfx08100 ou mono, en minuscules."],
-                 ["Pictogramme inconnu", "Utilisez GHS01 à GHS09, séparés par la barre | (touches AltGr+6)."],
+                 ["Pictogramme inconnu", "Utilisez GHS01 à GHS09 ou F001 à F006, séparés par la barre | (touches AltGr+6)."],
                  ["Valeur invalide / La hauteur doit être…", "Mettez un nombre entre 10 et 300."],
                  ["La quantité doit être…", "Mettez un nombre entier entre 1 et 1000."],
                  ["Saisissez le nom du fluide… (sur toutes les lignes)",

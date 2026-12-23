@@ -4,6 +4,10 @@ Les PNG fournis ont un intérieur transparent : posés sur la zone de sécurité
 jaune, le losange deviendrait jaune, ce qui n'est pas conforme (le fond du
 pictogramme CLP doit être blanc). On remplit donc l'intérieur du losange en
 blanc une fois pour toutes, puis on met en cache chaque résolution demandée.
+
+Signaux incendie (ISO 7010, dessins du domaine public repris de Wikimedia Commons) : carrés rouges opaques.
+Le suffixe ``-noir`` donne leur version au trait pour l'impression noire : un aplat rouge sortirait en gris
+tramé. Sur ruban rouge, le fond du signal est alors celui du ruban.
 """
 from __future__ import annotations
 
@@ -16,10 +20,19 @@ from .modele import PICTOS_DIR
 
 @lru_cache(maxsize=None)
 def picto_source(nom: str) -> Image.Image:
+    if nom.endswith("-noir"):
+        src = picto_source(nom.removesuffix("-noir"))
+        symbole = src.getchannel("G").point(lambda v: max(0, (v - 60) * 255 // 195))  # rouge -> vide, blanc -> opaque
+        ImageDraw.Draw(symbole).rectangle((0, 0, src.width - 1, src.height - 1), outline=255, width=round(src.width * 0.03))
+        noir = Image.new("RGBA", src.size, (0, 0, 0, 0))
+        noir.putalpha(symbole)
+        return noir
     chemin = PICTOS_DIR / f"{nom}.png"
     if not chemin.exists():
         raise FileNotFoundError(f"Pictogramme introuvable : {chemin}")
     src = Image.open(chemin).convert("RGBA")
+    if nom.startswith("incendie-"):
+        return src
     w, h = src.size
     bbox = src.getchannel("A").getbbox() or (0, 0, w, h)
     x0, y0, x1, y1 = bbox

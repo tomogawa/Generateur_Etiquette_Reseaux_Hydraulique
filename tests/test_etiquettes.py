@@ -979,7 +979,7 @@ def test_modele_fourni_deux_rubans():
     from etiquettes.lot import rubans_du_csv
     f = Path(__file__).parents[1] / "exemples" / "modele_liste_impression.csv"
     etqs, err = lire_csv(f)
-    assert not err and rubans_du_csv(f) == {26: 3, 50: 2} and {e.couleur for e in etqs} == {"orange", "vert"} and sum(e.quantite for e in etqs) == 12
+    assert not err and rubans_du_csv(f) == {26: 3, 50: 2} and {e.couleur for e in etqs} == {"violet", "vert"} and sum(e.quantite for e in etqs) == 12
 
 
 def test_ligne_de_commande_ruban(tmp_path, registre_temp, capsys):
@@ -989,7 +989,7 @@ def test_ligne_de_commande_ruban(tmp_path, registre_temp, capsys):
     f = _csv(tmp_path, "Air;;;2;mono;;26", "Acide sulfurique;96 % — L-101;;1;mono;;50")
     prn = tmp_path / "r.prn"
     assert main(["lot", str(f), "-o", str(prn)]) == 0           # plusieurs rubans : un fichier chacun
-    assert sorted(p.name for p in tmp_path.glob("*.prn")) == ["r_26mm.prn", "r_50mm.prn"]
+    assert sorted(p.name for p in tmp_path.glob("*.prn")) == ["r_26mm.prn", "r_50mm_violet.prn"]
     for ruban in (26, 50):
         assert main(["lot", str(f), "-o", str(prn), "--ruban", str(ruban)]) == 0
         tailles = re.findall(rb"SIZE ([\d.]+) mm", prn.read_bytes())
@@ -1012,8 +1012,8 @@ def test_marge_3_mm_choisie_conservee(tmp_path, monkeypatch):
 
 # --- v2.11 : couleur du ruban, lots et impression guidée --------------------------------
 ENTETE_LOTS = "produit;complement;quantite;referentiel;ruban;couleur\n"
-LISTE_LOTS = ["Soude;L-1;2;mono;50;Verte", "Azote;L-2;1;mono;26;rose", "Eau adoucie;L-3;3;mono;50;vert",
-              "Vapeur;L-4;1;mono;26;VERT", "Air comprimé;L-5;4;mono;26;Rose"]
+LISTE_LOTS = ["Soude;L-1;2;mono;50;Verte", "Azote;L-2;1;mono;26;fuchsia", "Eau adoucie;L-3;3;mono;50;vert",
+              "Vapeur;L-4;1;mono;26;VERT", "Air comprimé;L-5;4;mono;26;Fuchsia"]
 
 
 def test_couleur_ecrite_toujours_pareil():
@@ -1033,12 +1033,12 @@ def test_lots_regroupes_par_ruban(tmp_path):
 
     def resume(charge=None):
         return [(*lot.cle, [e.complement for e in lot.etiquettes], lot.quantite) for lot in organiser(etqs, charge)]
-    rose, vert26, vert50 = (26, "rose", ["L-2", "L-5"], 5), (26, "vert", ["L-4"], 1), (50, "vert", ["L-1", "L-3"], 5)
-    assert resume() == [rose, vert26, vert50]
-    assert resume((26, "vert")) == [vert26, rose, vert50]            # ruban déjà chargé, puis même hauteur
-    assert resume((50, "vert")) == [vert50, rose, vert26]
+    fuchsia, vert26, vert50 = (26, "fuchsia", ["L-2", "L-5"], 5), (26, "vert", ["L-4"], 1), (50, "vert", ["L-1", "L-3"], 5)
+    assert resume() == [fuchsia, vert26, vert50]
+    assert resume((26, "vert")) == [vert26, fuchsia, vert50]            # ruban déjà chargé, puis même hauteur
+    assert resume((50, "vert")) == [vert50, fuchsia, vert26]
     assert resume((100, "noir")) == resume()
-    assert [lot.suffixe for lot in organiser(etqs)] == ["26mm_rose", "26mm_vert", "50mm_vert"]
+    assert [lot.suffixe for lot in organiser(etqs)] == ["26mm_fuchsia", "26mm_vert", "50mm_vert"]
     assert organiser([Etiquette("X"), *etqs])[-1].cle == (0, "")     # sans ruban : en dernier
 
 
@@ -1050,13 +1050,13 @@ def test_import_melange_range_la_liste(tmp_path, monkeypatch, registre_temp):
         monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(f))
         app._importer_csv()
         assert [e.complement for e in app.liste] == ["L-2", "L-5", "L-4", "L-1", "L-3"]
-        assert "hors catalogue : rose." in app.v_statut.get()
+        assert "hors catalogue : fuchsia." in app.v_statut.get()
         assert "3 rubans" in app.v_statut.get() and "3 lots" in app.v_compteur.get()
         app.tree.selection_set("1")
-        app._deplacer(1)                                              # L-5 (rose) ne passe pas chez les verts
+        app._deplacer(1)                                              # L-5 (fuchsia) ne passe pas chez les verts
         assert [e.complement for e in app.liste][:3] == ["L-2", "L-5", "L-4"]
         app._editer_selection()
-        assert app.ruban_mm() == 26 and app.v_couleur.get() == "rose"
+        assert app.ruban_mm() == 26 and app.v_couleur.get() == "fuchsia"
         app.v_couleur.set("Verte")
         app._ajouter_ou_maj()
         assert [e.complement for e in app.liste] == ["L-2", "L-5", "L-4", "L-1", "L-3"]
@@ -1120,7 +1120,7 @@ def test_impression_guidee_lot_par_lot(impression_guidee):
     import re
     c = impression_guidee
     app, d = c["app"], c["ouvrir"]()
-    attendus = [("Ruban 26 mm — ROSE", b"26"), ("Ruban 26 mm — VERT", b"26"), ("Ruban 50 mm — VERT", b"50")]
+    attendus = [("Ruban 26 mm — FUCHSIA", b"26"), ("Ruban 26 mm — VERT", b"26"), ("Ruban 50 mm — VERT", b"50")]
     for i, (titre, largeur) in enumerate(attendus):
         assert d.etat == "verifier" and d.v_titre.get() == titre and len(c["envois"]) == i  # rien sans validation
         assert c["sons"] == [False] * (i + 1)
@@ -1164,7 +1164,7 @@ def test_impression_guidee_panne_passer_arreter(impression_guidee, monkeypatch):
     d.btn_arreter.invoke()
     statut = app.v_statut.get()
     assert len(c["envois"]) == 1 and "1 lot(s) sur 3" in statut
-    assert "26 mm — ROSE" in statut and "50 mm — VERT" in statut      # ce qui reste à imprimer est dit
+    assert "26 mm — FUCHSIA" in statut and "50 mm — VERT" in statut      # ce qui reste à imprimer est dit
 
 
 def test_file_windows_travail_fini(monkeypatch):
@@ -1216,3 +1216,60 @@ def test_ruban_noir_rappelle_l_encre(impression_guidee):
     d.btn_passer.invoke()
     assert d.v_titre.get() == "Ruban 50 mm — JAUNE ORANGÉ" and "encre" not in d.v_consigne.get()
     d.destroy()
+
+
+# --- v2.12 : eau ultrapure, couleurs habituelles, incendie ------------------------------
+def test_eaux_sans_h2o_et_noms_abreges(tmp_path):
+    assert not [p["nom"] for p in charger_catalogue() if p["formule"] == "H2O"]
+    etqs, err = lire_csv(_csv(tmp_path, "EDI;1;mono;26", "eup;1;mono;26", "Eau osmosée;1;mono;26", "Concentrat;1;mono;26",
+                              "Diluat;1;mono;26", entete="produit;quantite;referentiel;ruban\n"))
+    assert not err and [(e.nom, e.formule, e.groupe, e.couleur) for e in etqs] == [
+        ("Eau déionisée", "EDI", "eau", ""), ("Eau ultrapure", "EUP", "eau", ""), ("Eau osmosée", "", "eau", ""),
+        ("Concentrat", "", "eau", ""), ("Diluat", "", "eau", "")]
+
+
+def test_couleur_habituelle_du_ruban(tmp_path):
+    lignes = ["Acide chlorhydrique;26;", "Acide chlorhydrique;26;vert", "Soude;26;Rose", "Peroxyde d'hydrogène;26;",
+              "Acétone;26;", "Réseau sprinkler;50;", "Azote;26;", "Saumure;26;"]
+    etqs, err = lire_csv(_csv(tmp_path, *lignes, entete="produit;ruban;couleur\n"))
+    assert not err and [e.couleur for e in etqs] == ["violet", "vert", "violet", "violet", "violet", "rouge", "", ""]
+    assert not lire_csv(_csv(tmp_path, "Soude;", entete="produit;ruban\n"))[0][0].couleur   # pas de ruban : pas de couleur
+    for p in charger_catalogue():  # tout produit dangereux non gazeux est imprimé sur le ruban de la chimie
+        if p["pictos"] and p["groupe"] not in ("gaz", "gaz_inflammable", "extinction"):
+            from etiquettes.modele import couleur_ruban_habituelle
+            assert couleur_ruban_habituelle(p["groupe"], p) == "violet", p
+
+
+def test_signaux_incendie(tmp_path):
+    from etiquettes.mise_en_page import Image, mettre_en_page
+    from etiquettes.pictos import picto
+    assert normaliser_picto("F002") == normaliser_picto("f2") == "incendie-ria"
+    etqs, err = lire_csv(_csv(tmp_path, "Extincteur;mono;", "Extincteur;iso20560;", "Réseau RIA;mono;double",
+                              entete="produit;referentiel;sens\n"), {"sens": "double"})
+    assert not err and [e.sens for e in etqs] == ["aucun", "aucun", "double"]
+    dessins = [[p.picto for p in mettre_en_page(e).primitives if isinstance(p, Image)] for e in etqs]
+    assert dessins == [["incendie-extincteur-noir"], ["incendie-extincteur"], ["incendie-ria-noir"]]
+    trait = picto("incendie-extincteur-noir", 200)
+    assert trait.getpixel((190, 30))[3] < 30 and trait.getpixel((60, 150))[3] > 220   # fond libre, symbole noir
+    assert {c[:3] for _, c in trait.getcolors(100000)} == {(0, 0, 0)}
+
+
+def test_choix_du_produit_couleur_et_sens(tmp_path, monkeypatch, registre_temp):
+    app = _app_test(tmp_path, monkeypatch)
+    try:
+        def choisir(nom):
+            app.v_catalogue.set(nom)
+            app._appliquer_produit()
+            return app.v_couleur.get(), app.v_sens.get()
+        app.v_sens.set("double")
+        assert choisir("Acide chlorhydrique") == ("violet", "double")
+        assert choisir("Eau ultrapure") == ("", "double")
+        assert choisir("Extincteur") == ("rouge", "aucun")
+        assert choisir("Alarme incendie") == ("rouge", "aucun")
+        app.v_sens.set("gauche")
+        assert choisir("Azote") == ("", "gauche")                     # sens changé à la main : gardé
+        app.v_sens.set("double")
+        app.v_couleur.set("vert")
+        assert choisir("Eau déionisée") == ("vert", "double") and app.v_formule.get() == "EDI"
+    finally:
+        app._quitter()

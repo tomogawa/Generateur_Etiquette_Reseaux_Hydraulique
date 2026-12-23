@@ -1,6 +1,6 @@
-# Générateur d'étiquettes — Réseaux hydrauliques (v2.11)
+# Générateur d'étiquettes — Réseaux hydrauliques (v2.12)
 
-> 📘 **Débutant ? Suivez la procédure pas à pas illustrée : [Procedure_utilisation_v2.11.pdf](Procedure_utilisation_v2.11.pdf).**
+> 📘 **Débutant ? Suivez la procédure pas à pas illustrée : [Procedure_utilisation_v2.12.pdf](Procedure_utilisation_v2.12.pdf).**
 >
 > Rapport d'audit de conception et corrections : voir [AUDIT.md](AUDIT.md).
 
@@ -10,6 +10,16 @@ code couleur par famille de fluide, **sens d'écoulement**, nom + formule chimiq
 **PNG 300 dpi**, et génération **par lot** sur planches A4/A3 avec traits de coupe.
 
 ![Interface](docs/capture_interface.png)
+
+## Nouveautés de la v2.12
+
+- **Production d'eau ultrapure** : Eau déionisée (« EDI » sous le nom), Eau ultrapure (« EUP »), Concentrat et Diluat au
+  catalogue. « EDI » et « EUP » sont aussi reconnus dans le CSV. Les eaux et la vapeur n'affichent plus H2O.
+- **Couleur de ruban habituelle** quand elle n'est pas précisée : violet pour la chimie, rouge pour l'incendie. « Rose »
+  devient « violet ».
+- **Sécurité incendie** : réseaux (incendie, sprinkler, RIA, colonnes, émulseur, extinction CO2 ou gaz inerte) et
+  équipements (extincteur, RIA, alarme, téléphone, vanne, poteau) au catalogue, avec les signaux ISO 7010 `F001` à `F006`,
+  dessinés au trait en monochrome. Ces étiquettes complètent la signalisation réglementaire, elles ne la remplacent pas.
 
 ## Nouveautés de la v2.11.1
 
@@ -240,7 +250,7 @@ décodage automatique (ZXing et OpenCV) ; un test le contrôle si `zxing-cpp` es
 
 ```bash
 python -m etiquettes generer --produit "Acide sulfurique" --complement "96 % — L-101" --sens droite -o H2SO4.pdf
-python -m etiquettes generer --nom "Eau glacée" --formule H2O --groupe eau --hauteur 26 -o eg.png
+python -m etiquettes generer --nom "Eau glacée" --groupe eau --hauteur 26 -o eg.png
 python -m etiquettes lot exemples/lot_exemple.csv -o planche.pdf --format A3 --optimiser
 python -m etiquettes lot liste.csv -o liste.prn                    # rubans (TSC) : un .prn par hauteur et couleur
 python -m etiquettes lot liste.csv -o ruban26.prn --ruban 26       # seulement les lignes de ce ruban
@@ -255,17 +265,17 @@ python -m etiquettes catalogue
 
 ### Format CSV (lot)
 
-> 📄 Note pratique illustrée : [Note_CSV_liste_impression_v2.11.pdf](Note_CSV_liste_impression_v2.11.pdf) ·
-> fiche express d'une page : [Fiche_import_impression_v2.11.pdf](Fiche_import_impression_v2.11.pdf) ·
+> 📄 Note pratique illustrée : [Note_CSV_liste_impression_v2.12.pdf](Note_CSV_liste_impression_v2.12.pdf) ·
+> fiche express d'une page : [Fiche_import_impression_v2.12.pdf](Fiche_import_impression_v2.12.pdf) ·
 > modèle à remplir : [exemples/modele_liste_impression.csv](exemples/modele_liste_impression.csv)
 
 En-tête obligatoire, séparateur `;` ou `,` détecté, UTF-8 ou Windows-1252 (Excel) :
 
 ```
 produit;formule;complement;groupe;pictos;sens;hauteur;quantite;referentiel;ruban;couleur
-Acide sulfurique;;96 % — L-101;;;droite;;2;mono;26;orange
-Eau glacée;H2O;Départ 7 °C;eau;;droite;;3;mono;50;vert
-Acide chlorhydrique;;33 %;;GHS05|GHS07;droite;;1;mono;26;orange
+Acide sulfurique;;96 % — L-101;;;droite;;2;mono;26;violet
+Eau glacée;;Départ 7 °C;eau;;droite;;3;mono;50;vert
+Acide chlorhydrique;;33 %;;GHS05|GHS07;droite;;1;mono;26;violet
 ```
 
 - `produit` (ou `nom`) : si le produit est au catalogue, les colonnes vides sont complétées.
@@ -273,9 +283,9 @@ Acide chlorhydrique;;33 %;;GHS05|GHS07;droite;;1;mono;26;orange
   marges comprises. Un même fichier peut mélanger les rubans ; chaque ligne doit alors indiquer le sien.
 - `couleur` (facultatif) : couleur du ruban à charger (`vert`, `bleu ciel`, `jaune orangé`…). Elle sert à former les lots et ne
   change pas le dessin. Les 14 couleurs du catalogue sont dans `referentiels.json` (`couleurs_ruban`) ; une
-  autre est acceptée, mais signalée à l'import.
+  autre est acceptée, mais signalée à l'import. Vide, avec un `ruban` : violet pour la chimie, rouge pour l'incendie.
 - `hauteur` : en mm, de 10 à 300 ; vide = adaptée au ruban du fichier, sinon à celui choisi dans le logiciel.
-- `pictos` : codes `GHS01`…`GHS09` ou noms, séparés par `|`.
+- `pictos` : codes `GHS01`…`GHS09`, signaux incendie `F001`…`F006` ou noms, séparés par `|`.
 - `sens` : `droite`, `gauche`, `double`, `aucun`. `groupe` : voir `referentiels.json`.
 - Colonnes QR facultatives : `type` (`tuyauterie`/`qr`), `qr` (oui/non), `identifiant`
   (vide = attribué automatiquement), `qr_contenu`, `legende`, `afficher_id` (oui/non).
@@ -305,7 +315,7 @@ etiquettes/
 ├── __main__.py       ligne de commande
 ├── data/             catalogue.json, referentiels.json
 └── assets/           pictogrammes, police Liberation Sans (OFL), icône
-Procedure_utilisation_v2.11.pdf  procédure illustrée pour débutant
+Procedure_utilisation_v2.12.pdf  procédure illustrée pour débutant
 tests/                tests automatiques (python -m pytest)
 archive/legacy_latex/ ancienne version LaTeX (référence)
 ```

@@ -2,7 +2,7 @@
   "_note": "Couleurs écran indicatives (sRGB). Les références RAL / nuances officielles sont celles des normes ISO 20560-1:2024 et NF X08-100 : faites-les valider par votre service HSE et ajustez ce fichier si besoin (une copie modifiée placée dans le dossier utilisateur est prioritaire).",
 
   "groupes": {
-    "eau":                 "Eau (brute, adoucie, déminéralisée, osmosée...)",
+    "eau":                 "Eau (brute, adoucie, osmosée, déionisée, ultrapure...)",
     "vapeur":              "Vapeur d'eau / condensats chauds",
     "air":                 "Air comprimé / air de service",
     "gaz":                 "Gaz ininflammables (N₂, CO₂, Ar...)",
@@ -20,7 +20,8 @@
     "violet": "#7E4A9E", "bleu": "#1F5FBF", "bleu ciel": "#8EC9F0", "vert": "#2E9E4F", "marron": "#8A5A33",
     "ocre": "#C58F3D", "gris": "#9CA3AF", "noir": "#1F2937", "transparent": ""
   },
-  "couleurs_ruban_synonymes": {"bleu clair": "bleu ciel"},
+  "couleurs_ruban_synonymes": {"bleu clair": "bleu ciel", "rose": "violet"},
+  "couleurs_ruban_groupes": {"acide": "violet", "base": "violet", "liquide_inflammable": "violet", "extinction": "rouge"},
 
   "referentiels": {
     "iso20560": {

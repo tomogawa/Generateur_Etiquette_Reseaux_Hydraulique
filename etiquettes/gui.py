@@ -21,6 +21,7 @@ from .modele import (
     ASSETS_DIR,
     HAUTEURS_STD,
     PICTOS,
+    PICTOS_INCENDIE,
     RUBANS_MM,
     SENS,
     STYLES_FLECHE,
@@ -31,7 +32,7 @@ from .modele import (
     charger_referentiels,
     couleur_groupe,
 )
-from .modele import lire_couleur
+from .modele import couleur_ruban_habituelle, lire_couleur
 from .modele import nombre as lire_nombre
 from .pictos import picto
 from .rendu_image import exporter_png, rendre_image
@@ -182,6 +183,8 @@ class Application(tk.Tk):
         self.v_hauteur = tk.StringVar(value="50")
         self.v_ruban = tk.StringVar(value=RUBAN_LIBRE)
         self.v_couleur = tk.StringVar()
+        self._sens_avant = ""  # sens réglé avant un produit qui impose le sien
+        self._couleur_auto = ""  # couleur posée par le dernier produit choisi, à remplacer au suivant
         self.ruban_charge: tuple | None = None  # (hauteur, couleur) du dernier lot imprimé
         self.v_largeur_min = tk.StringVar(value="0")
         self.v_quantite = tk.StringVar(value="1")
@@ -406,18 +409,22 @@ class Application(tk.Tk):
         self.onglets = ttk.Notebook(parent)
         self.onglets.pack(fill="x", pady=(8, 0))
         g = ttk.Frame(self.onglets, style="Panneau.TFrame", padding=(6, 6))
-        self.onglets.add(g, text="Pictogrammes SGH / CLP")
+        self.onglets.add(g, text="Pictogrammes")
         q = ttk.Frame(self.onglets, style="Panneau.TFrame", padding=(4, 6))
         self.onglets.add(q, text="QR code")
         self._construire_onglet_qr(q)
         tl = ttk.Frame(self.onglets, style="Panneau.TFrame", padding=(6, 6))
         self.onglets.add(tl, text="Texte libre")
         self._construire_onglet_texte(tl)
+        g_inc = ttk.LabelFrame(g, text=" Équipements incendie (ISO 7010) ", padding=2)
+        g_inc.grid(row=3, column=0, columnspan=5, sticky="w", pady=(6, 0))
         for i, (nom, (code, lib)) in enumerate(PICTOS.items()):
             self._miniatures[nom] = ImageTk.PhotoImage(picto(nom, self.px(34)))
-            b = ttk.Checkbutton(g, image=self._miniatures[nom], text=code, compound="top",
+            incendie = nom in PICTOS_INCENDIE
+            b = ttk.Checkbutton(g_inc if incendie else g, image=self._miniatures[nom], text=code, compound="top",
                                 variable=self.v_pictos[nom], style="Picto.Toolbutton")
-            b.grid(row=i // 5, column=i % 5, padx=2, pady=2)
+            k = PICTOS_INCENDIE.index(nom) if incendie else i
+            b.grid(row=k // 5, column=k % 5, padx=2, pady=2)
             InfoBulle(b, f"{code} — {lib}")
         ttk.Label(g, text="Vérifiez toujours la section 2 de la FDS du produit.", style="Discret.TLabel"
                   ).grid(row=2, column=0, columnspan=5, sticky="w", pady=(4, 0))
@@ -814,7 +821,8 @@ class Application(tk.Tk):
             return
         t = self.v_catalogue.get().lower()
         self.cb_catalogue["values"] = [p["nom"] for p in self.catalogue if t in p["nom"].lower()
-                                       or t in p.get("formule", "").lower()]
+                                       or t in p.get("formule", "").lower()
+                                       or any(t in a.lower() for a in p.get("alias", []))]
 
     def _appliquer_produit(self, premier: bool = False) -> None:
         nom = self.v_catalogue.get()
@@ -834,6 +842,17 @@ class Application(tk.Tk):
         self.v_groupe.set(self.groupes.get(prod.get("groupe", "autre_liquide"), self.groupes["autre_liquide"]))
         for p, v in self.v_pictos.items():
             v.set(p in prod.get("pictos", []))
+        if prod.get("sens"):  # équipement (extincteur…) : pas de flèche ; le sens revient au produit suivant
+            self._sens_avant = self._sens_avant or self.v_sens.get()
+            self.v_sens.set(prod["sens"])
+        elif self._sens_avant:
+            if self.v_sens.get() == "aucun":  # pas changé à la main entre-temps
+                self.v_sens.set(self._sens_avant)
+            self._sens_avant = ""
+        couleur = couleur_ruban_habituelle(prod.get("groupe", "autre_liquide"), prod)
+        if couleur or self.v_couleur.get() == self._couleur_auto:
+            self.v_couleur.set(couleur)
+            self._couleur_auto = couleur
         self.cb_catalogue["values"] = [p["nom"] for p in self.catalogue]
         self._statut(f"Produit « {prod['nom']} » appliqué. Vérifiez les pictogrammes avec la FDS.")
         self.e_nom.focus_set()

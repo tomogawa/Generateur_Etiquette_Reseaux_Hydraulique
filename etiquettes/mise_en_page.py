@@ -30,6 +30,7 @@ from .modele import (
     FONT_BOLD_ITALIC,
     FONT_ITALIC,
     FONT_REGULAR,
+    PICTOS_INCENDIE,
     Etiquette,
     charger_referentiels,
     couleur_groupe,
@@ -359,13 +360,19 @@ def _bloc_texte_qr(etq: Etiquette, H: float) -> tuple[float, list[tuple[str, str
     return largeur, lignes
 
 
+def _dessin_picto(etq: Etiquette, picto: str) -> str:
+    return f"{picto}-noir" if picto in PICTOS_INCENDIE and etq.referentiel == "mono" else picto
+
+
 def _page_tuyauterie(etq: Etiquette) -> Rendu:
     ref = charger_referentiels()["referentiels"][etq.referentiel]
     H = float(etq.hauteur_mm)
     avert: list[str] = []
 
     fond_id = couleur_groupe(etq.referentiel, etq.groupe)
-    fond_secu = ref.get("zone_securite", "#FFFFFF")
+    # la zone jaune signale un danger : pas pour un simple équipement incendie
+    danger = any(p not in PICTOS_INCENDIE for p in etq.pictos)
+    fond_secu = ref.get("zone_securite", "#FFFFFF") if danger else "#FFFFFF"
     col_txt = couleur_texte(fond_id)
     col_contour = ref.get("contour", "#000000")
     ep_contour = ref.get("contour_mm") or (ref.get("contour_ratio", 0.01) * H)
@@ -456,7 +463,7 @@ def _page_tuyauterie(etq: Etiquette) -> Rendu:
             prims.append(separateur(x_secu + l_secu if x_secu < x_id else x_secu))
         y_p = (H - cote_picto) / 2
         for i, picto in enumerate(etq.pictos):
-            prims.append(Image(picto, x_secu + marge_picto + i * (cote_picto + pas_picto), y_p, cote_picto))
+            prims.append(Image(_dessin_picto(etq, picto), x_secu + marge_picto + i * (cote_picto + pas_picto), y_p, cote_picto))
 
     if etq.avec_qr:
         prims.append(rect(x_qr, l_qr, "#FFFFFF"))
@@ -552,7 +559,7 @@ def _page_qr(etq: Etiquette) -> Rendu:
             y_haut = H / 2 + (rangees * s_p + (rangees - 1) * g_p) / 2
             for i, picto in enumerate(etq.pictos):
                 col, rg = i // 2, i % 2
-                prims.append(Image(picto, x0 + col * (s_p + g_p), y_haut - (rg + 1) * s_p - rg * g_p, s_p))
+                prims.append(Image(_dessin_picto(etq, picto), x0 + col * (s_p + g_p), y_haut - (rg + 1) * s_p - rg * g_p, s_p))
         prims.append(Polygone(cadre, None, noir, ep, ferme=True))
         return Rendu(W, H, prims, avert)
 
@@ -622,7 +629,7 @@ def _page_qr(etq: Etiquette) -> Rendu:
         y_haut = H / 2 + (rangees * s_p + (rangees - 1) * g_p) / 2
         for i, picto in enumerate(etq.pictos):
             col, rg = i // 2, i % 2
-            prims.append(Image(picto, x0 + col * (s_p + g_p), y_haut - (rg + 1) * s_p - rg * g_p, s_p))
+            prims.append(Image(_dessin_picto(etq, picto), x0 + col * (s_p + g_p), y_haut - (rg + 1) * s_p - rg * g_p, s_p))
 
     prims.append(Polygone(cadre, None, noir, ep, ferme=True))
     return Rendu(W, H, prims, avert)

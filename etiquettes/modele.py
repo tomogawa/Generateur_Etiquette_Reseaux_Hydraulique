@@ -42,7 +42,15 @@ PICTOS: dict[str, tuple[str, str]] = {
     "nocif-irritant": ("GHS07", "Nocif / irritant"),
     "danger-grave-pour-la-sante": ("GHS08", "Danger grave pour la santé"),
     "dangereux-pour-environnement": ("GHS09", "Dangereux pour l'environnement"),
+    # signaux d'équipements de lutte contre l'incendie (ISO 7010)
+    "incendie-extincteur": ("F001", "Extincteur"),
+    "incendie-ria": ("F002", "Robinet d'incendie armé (RIA)"),
+    "incendie-echelle": ("F003", "Échelle d'incendie"),
+    "incendie-materiel": ("F004", "Matériel de lutte contre l'incendie"),
+    "incendie-alarme": ("F005", "Déclencheur manuel d'alarme incendie"),
+    "incendie-telephone": ("F006", "Téléphone d'urgence incendie"),
 }
+PICTOS_INCENDIE = tuple(p for p in PICTOS if p.startswith("incendie-"))
 _ALIAS_PICTOS = {
     "irritant": "nocif-irritant",
     "nocif": "nocif-irritant",
@@ -170,11 +178,16 @@ def normaliser_picto(valeur: str) -> str:
         for nom, (c, _) in PICTOS.items():
             if c == code:
                 return nom
+    m = re.fullmatch(r"f-?0{0,2}(\d)", v)
+    if m:
+        for nom, (c, _) in PICTOS.items():
+            if c == f"F00{m.group(1)}":
+                return nom
     if v in PICTOS:
         return v
     if v in _ALIAS_PICTOS:
         return _ALIAS_PICTOS[v]
-    raise ValueError(f"Pictogramme inconnu : « {valeur} » (attendu : GHS01…GHS09 ou {', '.join(PICTOS)})")
+    raise ValueError(f"Pictogramme inconnu : « {valeur} » (attendu : GHS01…GHS09, F001…F006 ou {', '.join(PICTOS)})")
 
 
 # ---------------------------------------------------------------------------
@@ -379,10 +392,17 @@ def chercher_produit(nom: str) -> dict | None:
     cle = _sans_accents(nom or "").lower().strip()
     if not cle:
         return None
-    for p in charger_catalogue():
+    produits = charger_catalogue()
+    for p in produits:
         if _sans_accents(p["nom"]).lower() == cle:
             return p
-    return None
+    return next((p for p in produits if cle in (_sans_accents(a).lower() for a in p.get("alias", []))), None)
+
+
+def couleur_ruban_habituelle(groupe: str, produit: dict | None = None) -> str:
+    """Couleur de ruban d'un produit quand rien n'est précisé : violet pour la chimie, rouge pour l'incendie."""
+    return lire_couleur((produit or {}).get("couleur")
+                        or charger_referentiels().get("couleurs_ruban_groupes", {}).get(groupe, ""))
 
 
 def etiquette_depuis_produit(produit: dict, **options) -> Etiquette:

@@ -6,7 +6,8 @@ Colonnes reconnues (en-tête obligatoire, ordre libre, séparateur ; ou , détec
     type ; qr ; identifiant ; qr_contenu ; legende          (colonnes QR, facultatives)
 
 - ``ruban`` : hauteur du ruban continu, 26, 50 ou 100 (mm). La ``hauteur`` vide est alors celle qui remplit
-  ce ruban. ``couleur`` : couleur de ce ruban. Un même fichier peut mélanger les rubans : l'impression les
+  ce ruban. ``couleur`` : couleur de ce ruban ; vide = violet pour la
+  chimie, rouge pour l'incendie. Un même fichier peut mélanger les rubans : l'impression les
   regroupe en lots (voir ``lots.py``).
 - ``produit`` peut remplacer ``nom`` : les champs vides sont alors complétés
   depuis le catalogue (formule, groupe, pictos).
@@ -34,6 +35,7 @@ from .modele import (
     cellule_sure,
     charger_referentiels,
     chercher_produit,
+    couleur_ruban_habituelle,
     lire_ruban,
     nombre,
 )
@@ -135,15 +137,16 @@ def lire_csv(chemin: str | Path, defauts: dict | None = None,
                     hauteurs[r, referentiel] = hauteur_pour_ruban(r, defauts.get("marge_hb", MARGE_HB_DEFAUT), referentiel)
                 hauteur = hauteurs[r, referentiel]
             produit = chercher_produit(row.get("produit") or row.get("nom", "")) or {}
+            groupe = row.get("groupe") or produit.get("groupe") or defauts.get("groupe", "autre_liquide")
             pictos_txt = row.get("pictos", "")
             pictos = [p for p in re.split(r"[|,\s]+", pictos_txt) if p] if pictos_txt else produit.get("pictos", [])
             e = Etiquette(
-                nom=row.get("nom") or row.get("produit") or "",
+                nom=row.get("nom") or produit.get("nom") or row.get("produit") or "",
                 formule=row.get("formule") or produit.get("formule", ""),
                 complement=row.get("complement", ""),
-                groupe=row.get("groupe") or produit.get("groupe") or defauts.get("groupe", "autre_liquide"),
+                groupe=groupe,
                 pictos=pictos,
-                sens=(row.get("sens") or defauts.get("sens", "droite")).lower(),
+                sens=(row.get("sens") or produit.get("sens") or defauts.get("sens", "droite")).lower(),
                 hauteur_mm=nombre(hauteur or defauts.get("hauteur_mm", 50), "hauteur"),
                 referentiel=referentiel,
                 quantite=int(nombre(row.get("quantite") or 1, "quantité")),
@@ -157,7 +160,7 @@ def lire_csv(chemin: str | Path, defauts: dict | None = None,
                 texte_libre=row.get("texte_libre", "").replace("\\n", "\n"),
                 alignement=(row.get("alignement") or "centre").lower().replace("é", "e"),
                 ruban_mm=r,
-                couleur=row.get("couleur", ""),
+                couleur=row.get("couleur") or (couleur_ruban_habituelle(groupe, produit) if r else ""),
             )
             if isinstance(e.qr, str):
                 e.qr = e.qr.strip().lower() in ("1", "oui", "o", "x", "true", "vrai", "yes")

@@ -4,7 +4,7 @@ Soude;;30 % — L-102;;;gauche;38;2;iso20560;;;;;;;
 Eau déminéralisée;;Départ;;;droite;26;4;iso20560;;;;;;;
 Eau déminéralisée;;Retour;;;gauche;26;4;iso20560;;;;;;;
 Méthanol;;;;;double;38;1;iso20560;;;;;;;
-Eau glacée;H2O;Départ 7 °C;eau;;droite;26;3;iso20560;;;;;;;
+Eau glacée;;Départ 7 °C;eau;;droite;26;3;iso20560;;;;;;;
 Azote;;6 bar;;;droite;26;2;iso20560;;;;;;;
 Acide chlorhydrique;;33 %;;GHS05|GHS07;droite;38;1;nfx08100;;;;;;;
 Vanne V-204;;DN50 — Acide sulfurique;acide;GHS05;;40;1;iso20560;qr;;;https://gmao.exemple.fr/eq/{id};Vanne d'isolement|Consigner avant intervention;;
