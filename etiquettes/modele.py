@@ -99,6 +99,16 @@ def nombre(valeur, libelle: str = "valeur") -> float:
     return v
 
 
+def lire_ruban(valeur) -> int:
+    """Hauteur de ruban saisie (« 50 », « 50 mm », « 50,0 ») -> 26, 50 ou 100 ; 0 si la case est vide."""
+    if not str(valeur or "").strip():
+        return 0
+    v = nombre(valeur, "hauteur du ruban")
+    if v not in RUBANS_MM:
+        raise ValueError(f"Ruban inconnu : « {valeur} » (attendu : {', '.join(map(str, RUBANS_MM))} mm).")
+    return int(v)
+
+
 def nettoyer_texte(texte) -> str:
     """Supprime les caractères de contrôle (tabulation, retour chariot…) et les espaces superflus."""
     import unicodedata

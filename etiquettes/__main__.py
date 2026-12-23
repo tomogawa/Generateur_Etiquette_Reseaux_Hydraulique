@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 from .modele import (
+    RUBANS_MM,
     SENS,
     Etiquette,
     charger_catalogue,
@@ -67,11 +68,18 @@ def _cmd_generer(a: argparse.Namespace) -> int:
 
 
 def _cmd_lot(a: argparse.Namespace) -> int:
-    from .lot import lire_csv
+    from .lot import lire_csv, rubans_du_csv
     from .rendu_pdf import generer_pdf_unitaire, generer_planche
 
-    etqs, erreurs = lire_csv(a.csv, {"referentiel": a.referentiel, "hauteur_mm": a.hauteur,
-                                     "qr_contenu": a.qr_contenu, "style_fleche": a.fleche}, prefixe_auto=a.prefixe)
+    rubans = rubans_du_csv(a.csv)
+    if a.ruban and rubans and a.ruban not in rubans:
+        raise ValueError(f"Aucune ligne pour un ruban de {a.ruban} mm (fichier : {', '.join(map(str, rubans))} mm).")
+    if len(rubans) > 1 and not a.ruban:
+        raise ValueError(f"Le fichier mélange plusieurs rubans : ajoutez --ruban {' ou --ruban '.join(map(str, rubans))}.")
+    ruban = a.ruban or next(iter(rubans), 0)
+    etqs, erreurs = lire_csv(a.csv, {"referentiel": a.referentiel, "hauteur_mm": a.hauteur, "marge_hb": a.marge_hb,
+                                     "qr_contenu": a.qr_contenu, "style_fleche": a.fleche},
+                             prefixe_auto=a.prefixe, ruban=ruban or None)
     for err in erreurs:
         print("ERREUR", err, file=sys.stderr)
     if not etqs:
@@ -81,7 +89,7 @@ def _cmd_lot(a: argparse.Namespace) -> int:
     if doublons(etqs):
         print("ATTENTION identifiants QR en double :", ", ".join(doublons(etqs)), file=sys.stderr)
     if sortie.suffix.lower() == ".prn":
-        _ecrire_tspl(etqs, sortie, a)
+        _ecrire_tspl(etqs, sortie, a, ruban)
         print(f"{sortie.resolve()} — fichier TSPL, {sum(e.quantite for e in etqs)} étiquette(s)")
     elif a.unitaire:
         generer_pdf_unitaire(etqs, sortie, a.marge_hb, a.marge_gd)
@@ -95,11 +103,18 @@ def _cmd_lot(a: argparse.Namespace) -> int:
     return 1 if erreurs else 0
 
 
-def _ecrire_tspl(etqs, sortie: Path, a: argparse.Namespace) -> None:
+def _ecrire_tspl(etqs, sortie: Path, a: argparse.Namespace, ruban: float = 0) -> None:
     from . import tspl
-    from .rendu_pdf import pages_unitaires
+    from .rendu_pdf import adapter_au_rouleau, centrer_sur_rouleau, pages_unitaires
     r = tspl.ReglagesTSPL(dpi=a.dpi_tsc, largeur_tete_mm=108.0 if a.dpi_tsc <= 203 else 105.6,
                           decoupe=a.decoupe, support=a.support)
+    if ruban:  # ruban continu : étiquettes en long, centrées sur sa hauteur
+        r.largeur_support_mm = ruban
+        etqs, _ = adapter_au_rouleau(etqs, ruban, a.marge_hb, a.marge_gd, True, r.largeur_tete_mm)
+        pages = pages_unitaires(etqs, a.marge_hb, a.marge_gd)
+        pages = centrer_sur_rouleau(pages, [True] * len(pages), ruban)
+        sortie.write_bytes(tspl.generer(pages, r, 1, True))
+        return
     sortie.write_bytes(tspl.generer(pages_unitaires(etqs, a.marge_hb, a.marge_gd), r, 1, "auto"))
 
 
@@ -174,6 +189,8 @@ def main(argv: list[str] | None = None) -> int:
     l.add_argument("--optimiser", action="store_true", help="réordonner pour économiser le papier")
     l.add_argument("--referentiel", choices=list(refs["referentiels"]), default="iso20560")
     l.add_argument("--hauteur", type=float, default=50)
+    l.add_argument("--ruban", type=int, choices=RUBANS_MM,
+                   help="ruban continu (mm) : hauteur calculée ; si le CSV en mélange plusieurs, celui à générer")
     l.add_argument("--prefixe", default="RH-", help="préfixe des identifiants QR automatiques")
     l.add_argument("--qr-contenu", default="{id}", help="modèle de contenu QR par défaut")
     _options_sortie(l)

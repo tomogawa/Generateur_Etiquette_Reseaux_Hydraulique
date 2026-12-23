@@ -53,13 +53,19 @@ def _verrou():
     chemin = chemin_registre().with_suffix(".lock")
     chemin.parent.mkdir(parents=True, exist_ok=True)
     with _verrou_local:
-        debut = time.monotonic()
+        debut, refus = time.monotonic(), 0
         while True:
             try:
                 fd = os.open(chemin, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 os.write(fd, f"{socket.gethostname()} {os.getpid()} {datetime.now():%Y-%m-%d %H:%M:%S}".encode())
                 os.close(fd)
                 break
+            except PermissionError:
+                # Windows : le verrou qu'un autre poste vient de supprimer refuse un instant d'être recréé.
+                refus += 1
+                if refus > 20:  # environ 2 s : c'est un vrai défaut de droits sur le dossier
+                    raise
+                time.sleep(0.05 + random.random() * 0.1)
             except FileExistsError:
                 try:
                     if time.time() - chemin.stat().st_mtime > VERROU_PERIME_S:

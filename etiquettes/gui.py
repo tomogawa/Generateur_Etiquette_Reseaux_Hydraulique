@@ -13,7 +13,7 @@ from PIL import ImageTk
 
 from . import __version__, registre
 from .dialogues import DialogueEnregistre, DialogueImpression, Icones, ouvrir_dossier
-from .lot import ecrire_csv, lire_csv
+from .lot import ecrire_csv, lire_csv, rubans_du_csv
 from .mise_en_page import couleur_texte, mettre_en_page
 from .modele import (
     ALIGNEMENTS,
@@ -57,6 +57,11 @@ C_ERREUR = "#B91C1C"
 
 FICHIER_SESSION = USER_DIR / "session.json"
 RUBAN_LIBRE = "Aucun (hauteur libre)"
+
+
+def _version(texte) -> tuple:
+    """« 2.10.0 » -> (2, 10, 0) : comparées comme du texte, 2.10 passerait avant 2.6."""
+    return tuple(int(n) for n in str(texte or "0").split(".") if n.isdigit())
 
 
 def _dossier_documents() -> Path:
@@ -577,7 +582,8 @@ class Application(tk.Tk):
         barre.pack(fill="x", pady=(0, 6))
         for txt, cmd, bulle in [
             ("Importer CSV…", self._importer_csv, "Colonnes : nom ou produit ; formule ; complement ; groupe ;\n"
-                                                   "pictos ; sens ; hauteur ; quantite ; referentiel"),
+                                                   "pictos ; sens ; hauteur ; quantite ; referentiel ; ruban\n"
+                                                   "La colonne ruban (26, 50 ou 100) règle la hauteur du ruban."),
             ("Exporter CSV…", self._exporter_csv, "Enregistre la liste (ouvrable dans Excel)"),
             ("Dupliquer", self._dupliquer, None), ("Supprimer", self._supprimer, "Touche Suppr"),
             ("▲", lambda: self._deplacer(-1), "Monter"), ("▼", lambda: self._deplacer(1), "Descendre"),
@@ -659,13 +665,18 @@ class Application(tk.Tk):
             self.v_hauteur.set(f"{h:g}")
         return h
 
-    def _choisir_ruban(self) -> None:
+    def _regler_impression_ruban(self) -> None:
+        """Largeur du rouleau et rotation de la fenêtre Imprimer, selon le ruban choisi."""
         ruban = self.ruban_mm()
         r = dict(self.reglages_impression)
         r.update({"largeur_support_mm": ruban, "rotation": "oui" if ruban else "auto"})
         if ruban:
             r.update({"adapter_rouleau": True, "support": "continu"})
         self.reglages_impression = r
+
+    def _choisir_ruban(self) -> None:
+        self._regler_impression_ruban()
+        ruban = self.ruban_mm()
         if ruban:
             h = self._hauteur_du_ruban()
             if h:
@@ -935,14 +946,70 @@ class Application(tk.Tk):
             return
         defauts = {"referentiel": self._cle_ref(), "sens": self.v_sens.get(), "hauteur_mm": self.v_hauteur.get() or 50}
         defauts["qr_contenu"] = self.v_qr_contenu.get().strip() or "{id}"
-        etqs, erreurs = lire_csv(chemin, defauts, prefixe_auto=self.v_prefixe.get())
+        vider = False
+        try:
+            defauts["marge_hb"] = self.marges()[0]
+            rubans = rubans_du_csv(chemin)
+            ruban = next(iter(rubans), 0)
+            if len(rubans) > 1:
+                ruban = self._demander_ruban_import(rubans)
+                if not ruban:
+                    return
+            if ruban and self.liste and ruban != self.ruban_mm():
+                vider = messagebox.askyesnocancel(
+                    "Changement de ruban", f"Ce fichier est prévu pour un ruban de {ruban} mm, et la liste contient déjà "
+                    f"{len(self.liste)} ligne(s) préparée(s) pour un autre réglage.\n\nVider la liste avant l'import ?",
+                    parent=self)
+                if vider is None:
+                    return
+            etqs, erreurs = lire_csv(chemin, defauts, prefixe_auto=self.v_prefixe.get(), ruban=ruban or None)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Import impossible", str(exc), parent=self)
+            return
+        if etqs and vider:
+            self.liste.clear()
+            self._annuler_edition()
+        anciennes = len(self.liste)
         self.liste.extend(etqs)
+        if etqs and ruban:
+            self.v_ruban.set(f"{ruban} mm")
+            self._regler_impression_ruban()
+            self._hauteur_du_ruban()
         self._rafraichir_liste()
-        self._proposer_hauteur_liste()
+        if anciennes or not ruban:  # les lignes du fichier sont déjà à la bonne hauteur
+            self._proposer_hauteur_liste()
         if erreurs:
             messagebox.showwarning("Import partiel", f"{len(etqs)} ligne(s) importée(s), {len(erreurs)} ignorée(s) :\n\n"
                                    + "\n".join(erreurs[:15]) + ("\n…" if len(erreurs) > 15 else ""), parent=self)
-        self._statut(f"{len(etqs)} ligne(s) importée(s) depuis {Path(chemin).name}.", C_OK if not erreurs else C_ERREUR)
+        self._statut(f"{len(etqs)} ligne(s) importée(s) depuis {Path(chemin).name}."
+                     + (f" Ruban réglé sur {ruban} mm." if etqs and ruban else ""), C_OK if not erreurs else C_ERREUR)
+
+    def _demander_ruban_import(self, rubans: dict[int, int]) -> int:
+        """Fichier mélangeant plusieurs rubans : lequel importer ? (0 = annuler)"""
+        choix = [0]
+        d = tk.Toplevel(self)
+        d.title("Plusieurs rubans")
+        d.configure(bg=C_FOND)
+        d.transient(self)
+        d.resizable(False, False)
+        cadre = ttk.Frame(d, style="Panneau.TFrame", padding=16)
+        cadre.pack(padx=10, pady=10)
+        ttk.Label(cadre, justify="left", text="Ce fichier contient des étiquettes pour plusieurs rubans.\n"
+                  "Une liste s'imprime sur un seul ruban : lequel importer maintenant ?").pack(anchor="w", pady=(0, 10))
+
+        def choisir(r: int) -> None:
+            choix[0] = r
+            d.destroy()
+        for r, n in rubans.items():
+            ttk.Button(cadre, text=f"Ruban {r} mm — {n} ligne(s)", command=lambda r=r: choisir(r)).pack(fill="x", pady=2)
+        ttk.Button(cadre, text="Annuler", command=d.destroy).pack(anchor="e", pady=(10, 0))
+        d.bind("<Escape>", lambda _: d.destroy())
+        d.update_idletasks()
+        d.geometry(f"+{self.winfo_rootx() + 80}+{self.winfo_rooty() + 80}")
+        d.grab_set()
+        d.focus_set()
+        self.wait_window(d)
+        return choix[0]
 
     def _exporter_csv(self) -> None:
         if not self.liste:
@@ -950,7 +1017,7 @@ class Application(tk.Tk):
         chemin = filedialog.asksaveasfilename(parent=self, defaultextension=".csv", initialdir=self.v_dossier.get(),
                                               initialfile="liste_etiquettes.csv", filetypes=[("CSV", "*.csv")])
         if chemin:
-            ecrire_csv(self.liste, chemin)
+            ecrire_csv(self.liste, chemin, self.ruban_mm())
             self._statut(f"Liste enregistrée : {chemin}", C_OK)
 
     def _enregistrer_catalogue(self) -> None:
@@ -1135,7 +1202,7 @@ class Application(tk.Tk):
                          ("marge_hb", self.v_marge_hb), ("marge_gd", self.v_marge_gd), ("fleche", self.v_fleche)):
             if reglages.get(cle):
                 var.set(reglages[cle])
-        if str(reglages.get("marge_hb", "")).strip() in ("3", "3.0") and s.get("version", "0") < "2.6":
+        if str(reglages.get("marge_hb", "")).strip() in ("3", "3.0") and _version(s.get("version")) < (2, 6):
             self.v_marge_hb.set(f"{MARGE_HB_DEFAUT:g}")  # ancien défaut (3 mm, traits rognés) -> nouveau défaut
         if reglages.get("referentiel") in self.referentiels:
             self.v_ref.set(self.referentiels[reglages["referentiel"]]["nom"])

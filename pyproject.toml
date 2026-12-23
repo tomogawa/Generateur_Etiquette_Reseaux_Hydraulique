@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "etiquettes-reseaux-hydrauliques"
-version = "2.9.0"
+version = "2.10.0"
 description = "Générateur d'étiquettes de repérage des tuyauteries (ISO 20560-1, NF X08-100, pictogrammes CLP)"
 readme = "README.md"
 requires-python = ">=3.9"

@@ -5,6 +5,9 @@ Colonnes reconnues (en-tête obligatoire, ordre libre, séparateur ; ou , détec
     nom ; formule ; complement ; groupe ; pictos ; sens ; hauteur ; quantite ; referentiel
     type ; qr ; identifiant ; qr_contenu ; legende          (colonnes QR, facultatives)
 
+- ``ruban`` : hauteur du ruban continu, 26, 50 ou 100 (mm). La ``hauteur`` vide est alors celle qui remplit
+  ce ruban, et l'interface règle « Hauteur du ruban ». Une liste s'imprime sur un seul ruban : si le fichier en
+  mélange plusieurs, on en importe un à la fois.
 - ``produit`` peut remplacer ``nom`` : les champs vides sont alors complétés
   depuis le catalogue (formule, groupe, pictos).
 - ``pictos`` : codes ou noms séparés par | , ou espace (ex. ``GHS05|GHS07``).
@@ -29,16 +32,19 @@ from .modele import (
     Etiquette,
     cellule_lue,
     cellule_sure,
+    charger_referentiels,
     chercher_produit,
+    lire_ruban,
     nombre,
 )
 
 ID_PROVISOIRE = "__a_attribuer__"
 
 COLONNES = ["nom", "formule", "complement", "groupe", "pictos", "sens", "hauteur", "quantite", "referentiel",
-            "type", "qr", "identifiant", "qr_contenu", "legende", "afficher_id", "fleche", "texte_libre", "alignement"]
+            "type", "qr", "identifiant", "qr_contenu", "legende", "afficher_id", "fleche", "texte_libre", "alignement", "ruban"]
 _ALIAS = {"produit": "produit", "fluide": "nom", "complément": "complement", "quantité": "quantite",
-          "hauteur_mm": "hauteur", "référentiel": "referentiel", "direction": "sens", "qte": "quantite",
+          "hauteur_mm": "hauteur", "ruban_mm": "ruban", "hauteur_ruban": "ruban", "hauteur du ruban": "ruban",
+          "référentiel": "referentiel", "direction": "sens", "qte": "quantite",
           "texte": "texte_libre", "texte libre": "texte_libre", "id": "identifiant", "légende": "legende", "contenu_qr": "qr_contenu", "url": "qr_contenu"}
 
 
@@ -63,27 +69,68 @@ def detecter_separateur(texte: str) -> str:
     return meilleur if comptes[meilleur] else ";"
 
 
-def lire_csv(chemin: str | Path, defauts: dict | None = None,
-             prefixe_auto: str | None = "RH-") -> tuple[list[Etiquette], list[str]]:
-    """Retourne (étiquettes valides, erreurs « ligne N : message »).
-
-    ``prefixe_auto`` : préfixe des identifiants attribués aux lignes QR sans identifiant
-    (``None`` = pas d'attribution, ces lignes sont alors en erreur).
-    """
-    defauts = defauts or {}
+def _lignes(chemin: str | Path) -> list[tuple[int, dict]]:
+    """Lignes non vides du fichier : (numéro, valeurs par nom de colonne normalisé)."""
     texte = _lire_texte(Path(chemin))
-    lecteur = csv.DictReader(io.StringIO(texte), delimiter=detecter_separateur(texte))
-    etiquettes, erreurs, sans_id = [], [], []
-    for num, ligne in enumerate(lecteur, start=2):
+    lignes = []
+    for num, ligne in enumerate(csv.DictReader(io.StringIO(texte), delimiter=detecter_separateur(texte)), start=2):
         row = {}
         for k, v in ligne.items():
             if k is None:
                 continue
             cle = k.strip().lower()
             row[_ALIAS.get(cle, cle)] = cellule_lue((v or "").strip())
-        if not any(row.values()):
-            continue
+        if any(v for k, v in row.items() if k != "ruban"):  # un ruban recopié seul ne fait pas une étiquette
+            lignes.append((num, row))
+    return lignes
+
+
+def _compter_rubans(lignes: list[tuple[int, dict]]) -> dict[int, int]:
+    comptes: dict[int, int] = {}
+    for _, row in lignes:
         try:
+            r = lire_ruban(row.get("ruban"))
+        except ValueError:
+            continue  # signalé ligne par ligne à la lecture
+        if r:
+            comptes[r] = comptes.get(r, 0) + 1
+    return dict(sorted(comptes.items()))
+
+
+def rubans_du_csv(chemin: str | Path) -> dict[int, int]:
+    """Rubans demandés par le fichier -> nombre de lignes. Vide si la colonne ``ruban`` est absente ou vide."""
+    return _compter_rubans(_lignes(chemin))
+
+
+def lire_csv(chemin: str | Path, defauts: dict | None = None,
+             prefixe_auto: str | None = "RH-", ruban: int | None = None) -> tuple[list[Etiquette], list[str]]:
+    """Retourne (étiquettes valides, erreurs « ligne N : message »).
+
+    ``prefixe_auto`` : préfixe des identifiants attribués aux lignes QR sans identifiant
+    (``None`` = pas d'attribution, ces lignes sont alors en erreur).
+    ``ruban`` : ne garder que les lignes de ce ruban ; il vaut pour toutes si le fichier n'en indique aucun.
+    ``defauts["marge_hb"]`` : marge haut/bas (mm) déduite du ruban pour calculer la hauteur.
+    """
+    from .rendu_pdf import MARGE_HB_DEFAUT, hauteur_pour_ruban
+    defauts = defauts or {}
+    lignes = _lignes(chemin)
+    rubans = _compter_rubans(lignes)
+    commun = next(iter(rubans)) if len(rubans) == 1 else (ruban or 0) if not rubans else 0
+    hauteurs: dict[tuple, float] = {}
+    etiquettes, erreurs, sans_id = [], [], []
+    for num, row in lignes:
+        try:
+            r = lire_ruban(row.get("ruban")) or commun
+            if not r and rubans:
+                raise ValueError("Ruban manquant : le fichier mélange plusieurs rubans, indiquez 26, 50 ou 100.")
+            if ruban and r != ruban:
+                continue
+            referentiel = row.get("referentiel") or defauts.get("referentiel", "iso20560")
+            hauteur = row.get("hauteur")
+            if r and not hauteur and referentiel in charger_referentiels()["referentiels"]:
+                if (r, referentiel) not in hauteurs:
+                    hauteurs[r, referentiel] = hauteur_pour_ruban(r, defauts.get("marge_hb", MARGE_HB_DEFAUT), referentiel)
+                hauteur = hauteurs[r, referentiel]
             produit = chercher_produit(row.get("produit") or row.get("nom", "")) or {}
             pictos_txt = row.get("pictos", "")
             pictos = [p for p in re.split(r"[|,\s]+", pictos_txt) if p] if pictos_txt else produit.get("pictos", [])
@@ -94,8 +141,8 @@ def lire_csv(chemin: str | Path, defauts: dict | None = None,
                 groupe=row.get("groupe") or produit.get("groupe") or defauts.get("groupe", "autre_liquide"),
                 pictos=pictos,
                 sens=(row.get("sens") or defauts.get("sens", "droite")).lower(),
-                hauteur_mm=nombre(row.get("hauteur") or defauts.get("hauteur_mm", 50), "hauteur"),
-                referentiel=row.get("referentiel") or defauts.get("referentiel", "iso20560"),
+                hauteur_mm=nombre(hauteur or defauts.get("hauteur_mm", 50), "hauteur"),
+                referentiel=referentiel,
                 quantite=int(nombre(row.get("quantite") or 1, "quantité")),
                 type=(row.get("type") or "tuyauterie").lower(),
                 qr=row.get("qr", ""),
@@ -125,7 +172,8 @@ def lire_csv(chemin: str | Path, defauts: dict | None = None,
     return etiquettes, erreurs
 
 
-def ecrire_csv(etiquettes: list[Etiquette], chemin: str | Path) -> Path:
+def ecrire_csv(etiquettes: list[Etiquette], chemin: str | Path, ruban: float = 0) -> Path:
+    """``ruban`` : hauteur du ruban choisi (0 = aucun), retrouvée à la réimportation."""
     chemin = Path(chemin)
     with chemin.open("w", encoding="utf-8-sig", newline="") as f:  # BOM : s'ouvre bien dans Excel
         w = csv.writer(f, delimiter=";")
@@ -135,5 +183,6 @@ def ecrire_csv(etiquettes: list[Etiquette], chemin: str | Path) -> Path:
                         "|".join(PICTOS[p][0] for p in e.pictos), e.sens,
                         f"{e.hauteur_mm:g}", e.quantite, e.referentiel,
                         e.type, "oui" if e.qr else "", e.identifiant, e.qr_contenu, e.legende,
-                        "oui" if e.afficher_id else "", e.style_fleche, e.texte_libre, e.alignement]])
+                        "oui" if e.afficher_id else "", e.style_fleche, e.texte_libre, e.alignement,
+                        f"{ruban:g}" if ruban else ""]])
     return chemin

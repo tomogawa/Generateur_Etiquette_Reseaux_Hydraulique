@@ -918,3 +918,139 @@ def test_choix_du_ruban_interface(tmp_path, monkeypatch, registre_temp):
         assert app.ruban_mm() == 26                             # retrouvé au prochain lancement
     finally:
         app._quitter()
+
+
+# --- v2.10 : colonne « ruban » du CSV --------------------------------------------------
+ENTETE_RUBAN = "produit;complement;hauteur;quantite;referentiel;type;ruban\n"
+
+
+def _csv(tmp_path, *lignes, entete=ENTETE_RUBAN):
+    f = tmp_path / "r.csv"
+    f.write_text(entete + "\n".join(lignes) + "\n", encoding="utf-8")
+    return f
+
+
+@pytest.mark.parametrize("ruban", [26, 50, 100])
+@pytest.mark.parametrize("ref", ["mono", "iso20560", "nfx08100"])
+def test_csv_ruban_donne_la_hauteur(tmp_path, ruban, ref):
+    from etiquettes.lot import rubans_du_csv
+    from etiquettes.rendu_pdf import hauteur_pour_ruban
+    f = _csv(tmp_path, f"Soude;L-1;;5;{ref};;{ruban} mm", f"Azote;L-2;;1;{ref};;", f"Eau;L-3;20;1;{ref};;{ruban}")
+    assert rubans_du_csv(f) == {ruban: 2}
+    etqs, err = lire_csv(f, {"hauteur_mm": 77})
+    h = hauteur_pour_ruban(ruban, 5, ref)
+    assert not err and [e.hauteur_mm for e in etqs] == [h, h, 20]  # case vide : le ruban du fichier
+    assert lire_csv(f, {"marge_hb": 2})[0][0].hauteur_mm == hauteur_pour_ruban(ruban, 2, ref) > h
+
+
+def test_csv_sans_ruban_inchange(tmp_path):
+    from etiquettes.lot import rubans_du_csv
+    f = _csv(tmp_path, "Soude;;;1;mono;;", "Azote;;30;1;mono;;")
+    assert rubans_du_csv(f) == {}
+    assert [e.hauteur_mm for e in lire_csv(f, {"hauteur_mm": 44})[0]] == [44, 30]
+    assert [e.hauteur_mm for e in lire_csv(f, {"hauteur_mm": 44}, ruban=26)[0]] == [pytest.approx(14.6, abs=2), 30]
+
+
+def test_csv_plusieurs_rubans(tmp_path, registre_temp):
+    from etiquettes.lot import rubans_du_csv
+    f = _csv(tmp_path, "Soude;L-1;;5;mono;;26", "V-1;;;1;mono;qr;50", "V-2;;;1;mono;qr;26", "Azote;;;1;mono;;",
+             "Eau;;;1;mono;;38", ";;;;;;26")
+    assert rubans_du_csv(f) == {26: 2, 50: 1}
+    etqs, err = lire_csv(f, ruban=26)
+    assert [e.nom for e in etqs] == ["Soude", "V-2"]
+    assert etqs[1].identifiant == "RH-00001"  # aucun numéro consommé pour l'autre ruban
+    assert len(err) == 2 and "ligne 5 : Ruban manquant" in err[0] and "ligne 6 : Ruban inconnu" in err[1]
+
+
+def test_csv_ruban_aller_retour(tmp_path):
+    from etiquettes.lot import rubans_du_csv
+    etqs, _ = lire_csv(_csv(tmp_path, "Soude;L-1;;5;mono;;50"))
+    f = ecrire_csv(etqs, tmp_path / "e.csv", 50.0)
+    assert rubans_du_csv(f) == {50: 1}
+    assert [e.to_dict() for e in lire_csv(f)[0]] == [e.to_dict() for e in etqs]
+    assert rubans_du_csv(ecrire_csv(etqs, tmp_path / "e.csv")) == {}
+
+
+def test_modele_fourni_sur_ruban_50():
+    from pathlib import Path
+
+    from etiquettes.lot import rubans_du_csv
+    f = Path(__file__).parents[1] / "exemples" / "modele_liste_impression.csv"
+    etqs, err = lire_csv(f)
+    assert not err and rubans_du_csv(f) == {50: 5} and sum(e.quantite for e in etqs) == 12
+
+
+def test_ligne_de_commande_ruban(tmp_path, registre_temp, capsys):
+    import re
+
+    from etiquettes.__main__ import main
+    f = _csv(tmp_path, "Air;;;2;mono;;26", "Acide sulfurique;96 % — L-101;;1;mono;;50")
+    prn = tmp_path / "r.prn"
+    assert main(["lot", str(f), "-o", str(prn)]) == 2
+    assert "--ruban 26 ou --ruban 50" in capsys.readouterr().err and not prn.exists()
+    for ruban, autre in ((26, 50), (50, 26)):
+        assert main(["lot", str(f), "-o", str(prn), "--ruban", str(ruban)]) == 0
+        tailles = re.findall(rb"SIZE ([\d.]+) mm", prn.read_bytes())
+        assert tailles == [str(ruban).encode()]  # l'étiquette remplit le ruban, même courte
+    assert main(["lot", str(f), "-o", str(prn), "--ruban", "100"]) == 2
+
+
+def test_import_csv_regle_le_ruban(tmp_path, monkeypatch, registre_temp):
+    from etiquettes import gui
+    app = _app_test(tmp_path, monkeypatch)
+    try:
+        def importer(f):
+            monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(f))
+            app._importer_csv()
+        questions, reponses, avertis = [], [], []
+        monkeypatch.setattr(gui.messagebox, "askyesnocancel", lambda *a, **k: questions.append(a) or reponses.pop(0))
+        monkeypatch.setattr(gui.messagebox, "askyesno", lambda *a, **k: questions.append(a) or False)
+        monkeypatch.setattr(gui.messagebox, "showwarning", lambda *a, **k: avertis.append(a))
+        importer(_csv(tmp_path, "Soude;L-1;;5;mono;;26"))
+        assert app.ruban_mm() == 26 and not questions and "26 mm" in app.v_statut.get()
+        assert app.reglages_impression["largeur_support_mm"] == 26 and app.reglages_impression["rotation"] == "oui"
+        importer(_csv(tmp_path, "Azote;L-2;;1;mono;;26"))
+        assert len(app.liste) == 2 and not questions                  # même ruban : ajout direct
+        reponses[:] = [None, True]
+        f50 = _csv(tmp_path, "Eau adoucie;L-3;;6;mono;;50")
+        importer(f50)
+        assert len(app.liste) == 2 and app.ruban_mm() == 26           # annulé : rien ne change
+        importer(f50)
+        assert [e.nom for e in app.liste] == ["Eau adoucie"] and app.ruban_mm() == 50 and len(questions) == 2
+        importer(_csv(tmp_path, "Eau;;;1;mono;;38"))                  # refusé : la liste et le ruban restent
+        assert len(app.liste) == 1 and app.ruban_mm() == 50 and len(avertis) == 1
+        demandes = []
+        monkeypatch.setattr(app, "_demander_ruban_import", lambda r: demandes.append(r) or 50)
+        importer(_csv(tmp_path, "Soude;;;1;mono;;26", "Vapeur;;;1;mono;;50"))
+        assert demandes == [{26: 1, 50: 1}] and [e.nom for e in app.liste] == ["Eau adoucie", "Vapeur"]
+    finally:
+        app._quitter()
+
+
+def test_fenetre_choix_du_ruban(tmp_path, monkeypatch):
+    app = _app_test(tmp_path, monkeypatch)
+    try:
+        def boutons(w):
+            return [w] * (w.winfo_class() == "TButton") + [b for c in w.winfo_children() for b in boutons(c)]
+
+        def cliquer(debut):
+            d = next(w for w in app.winfo_children() if w.winfo_class() == "Toplevel" and w.title() == "Plusieurs rubans")
+            next(b for b in boutons(d) if str(b["text"]).startswith(debut)).invoke()
+        for texte, attendu in (("Ruban 50 mm", 50), ("Annuler", 0)):
+            app.after(100, cliquer, texte)
+            assert app._demander_ruban_import({26: 5, 50: 6}) == attendu
+    finally:
+        app._quitter()
+
+
+def test_marge_3_mm_choisie_conservee(tmp_path, monkeypatch):
+    """« 2.10.0 » < « 2.6 » en texte : la marge de 3 mm ne doit pas être remise à 5 à chaque lancement."""
+    app = _app_test(tmp_path, monkeypatch)
+    try:
+        app.v_marge_hb.set("3")
+        app._sauver_session()
+        app.v_marge_hb.set("5")
+        app._charger_session()
+        assert app.v_marge_hb.get() == "3"
+    finally:
+        app._quitter()
