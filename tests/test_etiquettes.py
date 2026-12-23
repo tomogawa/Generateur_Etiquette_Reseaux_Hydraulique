@@ -1019,7 +1019,8 @@ LISTE_LOTS = ["Soude;L-1;2;mono;50;Verte", "Azote;L-2;1;mono;26;rose", "Eau adou
 def test_couleur_ecrite_toujours_pareil():
     from etiquettes.modele import lire_couleur
     assert {lire_couleur(c) for c in ("Vert", " VERTE ", "vert")} == {"vert"}
-    assert lire_couleur("Bleue-claire") == lire_couleur("bleu_clair") == "bleu clair"
+    assert lire_couleur("Bleue-claire") == lire_couleur("bleu_clair") == lire_couleur("Bleu Ciel") == "bleu ciel"
+    assert lire_couleur("JAUNE ORANGE") == lire_couleur("Jaune orangé") == "jaune orangé"
     assert lire_couleur("Doré") == lire_couleur("DORE") == "dore"
     assert lire_couleur("bleu fonce") == lire_couleur("Bleue foncée") == "bleu foncé"
     assert lire_couleur("Fuchsia") == "fuchsia" and lire_couleur("") == lire_couleur(None) == ""
@@ -1049,6 +1050,7 @@ def test_import_melange_range_la_liste(tmp_path, monkeypatch, registre_temp):
         monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(f))
         app._importer_csv()
         assert [e.complement for e in app.liste] == ["L-2", "L-5", "L-4", "L-1", "L-3"]
+        assert "hors catalogue : rose." in app.v_statut.get()
         assert "3 rubans" in app.v_statut.get() and "3 lots" in app.v_compteur.get()
         app.tree.selection_set("1")
         app._deplacer(1)                                              # L-5 (rose) ne passe pas chez les verts
@@ -1201,3 +1203,16 @@ def test_ligne_en_modification_suivie(tmp_path, monkeypatch, registre_temp):
         assert sorted(e.complement for e in app.liste) == ["L-1", "L-2", "L-3", "L-4", "L-5", "modifié"]
     finally:
         app._quitter()
+
+
+def test_ruban_noir_rappelle_l_encre(impression_guidee):
+    app = impression_guidee["app"]
+    for e in app.liste:
+        e.couleur = "noir" if e.ruban_mm == 26 else "jaune orangé"
+    d = impression_guidee["dialogues"].DialogueImpression(app, "liste")
+    d._imprimer()
+    d = next(w for w in app.winfo_children() if isinstance(w, impression_guidee["dialogues"].DialogueLots))
+    assert "encre" in d.v_consigne.get()
+    d.btn_passer.invoke()
+    assert d.v_titre.get() == "Ruban 50 mm — JAUNE ORANGÉ" and "encre" not in d.v_consigne.get()
+    d.destroy()

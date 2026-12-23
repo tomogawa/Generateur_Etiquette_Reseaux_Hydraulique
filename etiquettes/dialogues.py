@@ -801,7 +801,8 @@ class DialogueLots(tk.Toplevel):
                   if self.faits else "")
         taille = f"{lot.ruban_mm} mm" if lot.ruban_mm else "à vérifier"
         self.v_consigne.set(f"{change}Vérifiez le ruban chargé avant de lancer ce lot :\n"
-                            f"   •  taille : {taille}\n   •  couleur : {lot.couleur or 'non précisée dans la liste'}")
+                            f"   •  taille : {taille}\n   •  couleur : {lot.couleur or 'non précisée dans la liste'}"
+                            + ("\n   •  encre : pas de noir, illisible sur ce ruban" if lot.couleur == "noir" else ""))
         noms = [f"{e.quantite} × {e.libelle}" + (f" ({e.complement})" if e.complement else "") for e in lot.etiquettes]
         self.v_detail.set(f"{lot.quantite} étiquette(s)" + (f", {self.copies} copies de chacune" if self.copies > 1 else "")
                           + " : " + ", ".join(noms[:6]) + (f"… et {len(noms) - 6} autre(s) ligne(s)" if len(noms) > 6 else ""))

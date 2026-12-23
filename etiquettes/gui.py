@@ -1009,9 +1009,12 @@ class Application(tk.Tk):
             messagebox.showwarning("Import partiel", f"{len(etqs)} ligne(s) importée(s), {len(erreurs)} ignorée(s) :\n\n"
                                    + "\n".join(erreurs[:15]) + ("\n…" if len(erreurs) > 15 else ""), parent=self)
         n = len(organiser(etqs))
+        connues = charger_referentiels().get("couleurs_ruban", {})
+        inconnues = sorted({e.couleur for e in etqs if e.couleur and e.couleur not in connues})
         self._statut(f"{len(etqs)} ligne(s) importée(s) depuis {Path(chemin).name}."
-                     + (f" {n} rubans différents : l'impression se fera en lots." if n > 1 else ""),
-                     C_OK if not erreurs else C_ERREUR)
+                     + (f" {n} rubans différents : l'impression se fera en lots." if n > 1 else "")
+                     + (f" ⚠ Couleur de ruban hors catalogue : {', '.join(inconnues)}." if inconnues else ""),
+                     C_ERREUR if erreurs or inconnues else C_OK)
 
     def _exporter_csv(self) -> None:
         if not self.liste:

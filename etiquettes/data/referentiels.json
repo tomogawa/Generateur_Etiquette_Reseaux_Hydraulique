@@ -16,10 +16,11 @@
   },
 
   "couleurs_ruban": {
-    "blanc": "#FFFFFF", "jaune": "#FFD400", "orange": "#F47B20", "rouge": "#D1202F", "rose": "#F49AC1",
-    "violet": "#7E4A9E", "bleu": "#1F5FBF", "bleu clair": "#8EC9F0", "vert": "#2E9E4F", "vert clair": "#A4D65E",
-    "marron": "#8A5A33", "gris": "#9CA3AF", "argent": "#C9CDD2", "noir": "#1F2937", "transparent": ""
+    "blanc": "#FFFFFF", "jaune": "#FFD400", "jaune orangé": "#FBAA19", "orange": "#F47B20", "rouge": "#D1202F",
+    "violet": "#7E4A9E", "bleu": "#1F5FBF", "bleu ciel": "#8EC9F0", "vert": "#2E9E4F", "marron": "#8A5A33",
+    "ocre": "#C58F3D", "gris": "#9CA3AF", "noir": "#1F2937", "transparent": ""
   },
+  "couleurs_ruban_synonymes": {"bleu clair": "bleu ciel"},
 
   "referentiels": {
     "iso20560": {

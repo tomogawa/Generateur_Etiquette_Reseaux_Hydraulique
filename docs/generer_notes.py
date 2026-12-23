@@ -174,7 +174,8 @@ def note_csv():
                  ["**sens**", "droite, gauche, double ou aucun", "Réglage affiché dans le logiciel"],
                  ["**ruban**", "Hauteur du ruban de l'imprimante : **26, 50 ou 100** (mm)",
                   "Celui des autres lignes, sinon réglage affiché dans le logiciel"],
-                 ["**couleur**", "Couleur du ruban à charger : vert, rose, bleu clair… Elle ne change pas l'impression",
+                 ["**couleur**", "Couleur du ruban à charger : blanc, jaune, jaune orangé, orange, rouge, violet, bleu, bleu ciel, vert, "
+                  "marron, ocre, gris, noir ou transparent. Elle ne change pas l'impression",
                   "« Couleur non précisée » s'affiche à l'impression"],
                  ["**hauteur**", "**Laissez vide pour imprimer sur ruban.** Sinon, un nombre en mm, de 10 à 300",
                   "Hauteur adaptée au ruban"],

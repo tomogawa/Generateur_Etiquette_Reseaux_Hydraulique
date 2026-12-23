@@ -11,6 +11,12 @@ code couleur par famille de fluide, **sens d'écoulement**, nom + formule chimiq
 
 ![Interface](docs/capture_interface.png)
 
+## Nouveautés de la v2.11.1
+
+- **Couleurs de ruban du catalogue fournisseur** (26, 50 et 100 mm) : blanc, jaune, jaune orangé, orange, rouge, violet,
+  bleu, bleu ciel, vert, marron, ocre, gris, noir, transparent. Une autre couleur est signalée à l'import.
+- Ruban noir : rappel, avant le lot, qu'une encre noire y serait illisible.
+
 ## Nouveautés de la v2.11
 
 - **Une seule liste pour tous les rubans** : chaque étiquette porte la hauteur (`ruban`) et la **couleur** (`couleur`)
@@ -265,8 +271,9 @@ Acide chlorhydrique;;33 %;;GHS05|GHS07;droite;;1;mono;26;orange
 - `produit` (ou `nom`) : si le produit est au catalogue, les colonnes vides sont complétées.
 - `ruban` (facultatif) : hauteur du ruban continu, `26`, `50` ou `100`. Laisser alors `hauteur` vide : elle est calculée,
   marges comprises. Un même fichier peut mélanger les rubans ; chaque ligne doit alors indiquer le sien.
-- `couleur` (facultatif) : couleur du ruban à charger (`vert`, `rose`, `bleu clair`…). Elle sert à former les lots et ne
-  change pas le dessin. Les couleurs connues sont dans `referentiels.json` (`couleurs_ruban`) ; les autres sont acceptées.
+- `couleur` (facultatif) : couleur du ruban à charger (`vert`, `bleu ciel`, `jaune orangé`…). Elle sert à former les lots et ne
+  change pas le dessin. Les 14 couleurs du catalogue sont dans `referentiels.json` (`couleurs_ruban`) ; une
+  autre est acceptée, mais signalée à l'import.
 - `hauteur` : en mm, de 10 à 300 ; vide = adaptée au ruban du fichier, sinon à celui choisi dans le logiciel.
 - `pictos` : codes `GHS01`…`GHS09` ou noms, séparés par `|`.
 - `sens` : `droite`, `gauche`, `double`, `aucun`. `groupe` : voir `referentiels.json`.

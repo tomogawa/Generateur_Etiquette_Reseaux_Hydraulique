@@ -121,7 +121,9 @@ def lire_couleur(valeur) -> str:
     """
     mots = nettoyer_texte(valeur).lower().replace("-", " ").replace("_", " ").split()
     texte = " ".join(_FEMININS.get(_sans_accents(m), m) for m in mots)[:40]
-    connues = {_sans_accents(c): c for c in charger_referentiels().get("couleurs_ruban", {})}
+    ref = charger_referentiels()
+    connues = {_sans_accents(k): v for k, v in ref.get("couleurs_ruban_synonymes", {}).items()}
+    connues.update({_sans_accents(c): c for c in ref.get("couleurs_ruban", {})})
     if _sans_accents(texte) in connues:
         return connues[_sans_accents(texte)]
     return " ".join(m if m == "foncé" else _sans_accents(m) for m in texte.split())
