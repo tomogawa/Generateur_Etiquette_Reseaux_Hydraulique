@@ -215,6 +215,10 @@ python -m etiquettes catalogue
 
 ### Format CSV (lot)
 
+> 📄 Note pratique illustrée : [Note_CSV_liste_impression_v2.8.pdf](Note_CSV_liste_impression_v2.8.pdf) ·
+> fiche express d'une page : [Fiche_import_impression_v2.8.pdf](Fiche_import_impression_v2.8.pdf) ·
+> modèle à remplir : [exemples/modele_liste_impression.csv](exemples/modele_liste_impression.csv)
+
 En-tête obligatoire, séparateur `;` ou `,` détecté, UTF-8 ou Windows-1252 (Excel) :
 
 ```
@@ -229,6 +233,8 @@ Acide chlorhydrique;;33 %;;GHS05|GHS07;droite;38;1;nfx08100
 - `sens` : `droite`, `gauche`, `double`, `aucun`. `groupe` : voir `referentiels.json`.
 - Colonnes QR facultatives : `type` (`tuyauterie`/`qr`), `qr` (oui/non), `identifiant`
   (vide = attribué automatiquement), `qr_contenu`, `legende`, `afficher_id` (oui/non).
+- `pictos` vide : ceux du catalogue sont repris ; écrire `aucun` pour n'en mettre aucun.
+- L'import **ajoute** les lignes à la liste en cours (« Vider » avant pour repartir de zéro).
 - Les lignes en erreur sont signalées avec leur numéro, les autres sont générées.
 
 ## Structure
