@@ -20,6 +20,7 @@ from .modele import (
     ASSETS_DIR,
     HAUTEURS_STD,
     PICTOS,
+    RUBANS_MM,
     SENS,
     STYLES_FLECHE,
     USER_DIR,
@@ -32,7 +33,14 @@ from .modele import (
 from .modele import nombre as lire_nombre
 from .pictos import picto
 from .rendu_image import exporter_png, rendre_image
-from .rendu_pdf import MARGE_HB_DEFAUT, ecrire_pdf, pages_planche, pages_unitaires, resume_pages
+from .rendu_pdf import (
+    MARGE_HB_DEFAUT,
+    ecrire_pdf,
+    hauteur_pour_ruban,
+    pages_planche,
+    pages_unitaires,
+    resume_pages,
+)
 from .editeur_riche import EditeurRiche
 from .ui_commun import CadreDefilant, InfoBulle, ouvrir
 
@@ -48,6 +56,7 @@ C_OK = "#15803D"
 C_ERREUR = "#B91C1C"
 
 FICHIER_SESSION = USER_DIR / "session.json"
+RUBAN_LIBRE = "Aucun (hauteur libre)"
 
 
 def _dossier_documents() -> Path:
@@ -163,6 +172,7 @@ class Application(tk.Tk):
         self.v_sens = tk.StringVar(value="droite")
         self.v_fleche = tk.StringVar(value=STYLES_FLECHE["separee"])
         self.v_hauteur = tk.StringVar(value="50")
+        self.v_ruban = tk.StringVar(value=RUBAN_LIBRE)
         self.v_largeur_min = tk.StringVar(value="0")
         self.v_quantite = tk.StringVar(value="1")
         self.v_pictos = {p: tk.BooleanVar(value=False) for p in PICTOS}
@@ -368,6 +378,15 @@ class Application(tk.Tk):
         self._champ(p, 2, "Hauteur", dims, "Hauteur de l'étiquette (10 à 300 mm).\n"
                     "Largeur min. : impose une zone d'identification minimale (0 = automatique).")
 
+        cb_r = ttk.Combobox(p, textvariable=self.v_ruban, state="readonly",
+                            values=[RUBAN_LIBRE, *(f"{r} mm" for r in RUBANS_MM)])
+        cb_r.bind("<<ComboboxSelected>>", lambda _: self._choisir_ruban())
+        self._champ(p, 3, "Hauteur du ruban", cb_r, "Ruban continu chargé dans l'imprimante.\n"
+                    "Règle la hauteur de l'étiquette, la largeur du rouleau et la rotation à 90° ;\n"
+                    "la longueur est calculée automatiquement.")
+        for v in (self.v_ref, self.v_marge_hb):  # le contour et les marges changent la place disponible
+            v.trace_add("write", lambda *_: self._hauteur_du_ruban())
+
         # --- Pictogrammes ---
         self.onglets = ttk.Notebook(parent)
         self.onglets.pack(fill="x", pady=(8, 0))
@@ -394,7 +413,7 @@ class Application(tk.Tk):
         b = ttk.Button(a, text=" Enregistrer en PDF…", image=self.icones.disque_clair, compound="left",
                        style="Accent.TButton", command=lambda: self._exporter_unique("pdf"))
         b.pack(side="left")
-        InfoBulle(b, "Enregistre cette étiquette dans un fichier PDF vectoriel\n(format de page = étiquette + 3 mm)  —  Ctrl+S")
+        InfoBulle(b, "Enregistre cette étiquette dans un fichier PDF vectoriel\n(format de page = étiquette + marges, 5 mm en haut et en bas par défaut)  —  Ctrl+S")
         b = ttk.Button(a, text=" PNG…", image=self.icones.image, compound="left",
                        command=lambda: self._exporter_unique("png"))
         b.pack(side="left", padx=4)
@@ -618,6 +637,63 @@ class Application(tk.Tk):
         self.bind("<Control-p>", lambda _: self.ouvrir_impression("courante"))
         self.bind("<Control-P>", lambda _: self.ouvrir_impression("liste"))  # Ctrl+Maj+P
         self.bind("<Escape>", lambda _: self._annuler_edition())
+
+    # ------------------------------------------------------------------- ruban continu
+    def ruban_mm(self) -> float:
+        """Hauteur du ruban continu choisi (0 = aucun)."""
+        try:
+            return float(self.v_ruban.get().replace("mm", "").strip())
+        except ValueError:
+            return 0.0
+
+    def _hauteur_du_ruban(self, referentiel: str | None = None) -> float | None:
+        """Hauteur d'étiquette remplissant le ruban ; sans ``referentiel``, l'applique au formulaire."""
+        if not self.ruban_mm():
+            return None
+        try:
+            h = hauteur_pour_ruban(self.ruban_mm(), self.marges()[0], referentiel or self._cle_ref())
+        except ValueError as exc:  # marges trop grandes pour ce ruban
+            self._statut(f"⚠ {exc}", C_ERREUR)
+            return None
+        if referentiel is None:
+            self.v_hauteur.set(f"{h:g}")
+        return h
+
+    def _choisir_ruban(self) -> None:
+        ruban = self.ruban_mm()
+        r = dict(self.reglages_impression)
+        r.update({"largeur_support_mm": ruban, "rotation": "oui" if ruban else "auto"})
+        if ruban:
+            r.update({"adapter_rouleau": True, "support": "continu"})
+        self.reglages_impression = r
+        if ruban:
+            h = self._hauteur_du_ruban()
+            if h:
+                self._statut(f"Ruban de {ruban:g} mm : hauteur d'étiquette {h:g} mm, longueur calculée.", C_OK)
+                self._proposer_hauteur_liste()
+        self._sauver_session()
+
+    def _proposer_hauteur_liste(self) -> None:
+        """Propose de mettre les lignes de la liste à la hauteur du ruban choisi."""
+        if not self.ruban_mm():
+            return
+        cibles = {ref: self._hauteur_du_ruban(ref) for ref in {e.referentiel for e in self.liste}}
+        a_changer = [e for e in self.liste if cibles[e.referentiel] and abs(e.hauteur_mm - cibles[e.referentiel]) > 1]
+        if a_changer and messagebox.askyesno(
+                "Hauteur du ruban", f"{len(a_changer)} ligne(s) de la liste n'ont pas la hauteur qui remplit le ruban "
+                f"de {self.ruban_mm():g} mm.\n\nLes ajuster ?", parent=self):
+            for e in a_changer:
+                e.hauteur_mm = cibles[e.referentiel]
+            self._rafraichir_liste()
+
+    def synchroniser_ruban(self) -> None:
+        """Après la fenêtre Imprimer : le choix du ruban suit la largeur de rouleau et la rotation utilisées."""
+        r = self.reglages_impression
+        larg = float(r.get("largeur_support_mm") or 0)
+        ruban = larg if larg in RUBANS_MM and r.get("rotation") == "oui" else 0
+        if ruban != self.ruban_mm():
+            self.v_ruban.set(f"{ruban:g} mm" if ruban else RUBAN_LIBRE)
+            self._hauteur_du_ruban()
 
     # --------------------------------------------------------------- form <-> model
     def _cle_groupe(self) -> str:
@@ -862,6 +938,7 @@ class Application(tk.Tk):
         etqs, erreurs = lire_csv(chemin, defauts, prefixe_auto=self.v_prefixe.get())
         self.liste.extend(etqs)
         self._rafraichir_liste()
+        self._proposer_hauteur_liste()
         if erreurs:
             messagebox.showwarning("Import partiel", f"{len(etqs)} ligne(s) importée(s), {len(erreurs)} ignorée(s) :\n\n"
                                    + "\n".join(erreurs[:15]) + ("\n…" if len(erreurs) > 15 else ""), parent=self)
@@ -1065,6 +1142,7 @@ class Application(tk.Tk):
         self.v_traits.set(reglages.get("traits", True))
         self.imprimante_preferee = reglages.get("imprimante")
         self.reglages_impression = reglages.get("impression") or {}
+        self.synchroniser_ruban()
         self.v_optimiser.set(reglages.get("optimiser", False))
         ignorees = 0
         for d in s.get("liste", []):

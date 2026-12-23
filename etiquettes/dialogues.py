@@ -186,7 +186,8 @@ class DialogueImpression(tk.Toplevel):
         r = app.reglages_impression or {}
 
         self.v_source = tk.StringVar(value=source if (source == "courante" or app.liste) else "courante")
-        self.v_mode = tk.StringVar(value="Une par page" if self.v_source.get() == "courante" else app.v_mode.get())
+        self.v_mode = tk.StringVar(value="Une par page" if self.v_source.get() == "courante" or app.ruban_mm()
+                                   else app.v_mode.get())
         self.v_format = tk.StringVar(value=app.v_format.get())
         self.v_orientation = tk.StringVar(value=app.v_orientation.get())
         self.v_traits = tk.BooleanVar(value=app.v_traits.get())
@@ -439,6 +440,7 @@ class DialogueImpression(tk.Toplevel):
             "decoupe": r.decoupe, "support": r.support, "espace_mm": r.espace_mm, "dpi": r.dpi,
             "densite": r.densite, "largeur_support_mm": self._rouleau(), "tramage": r.tramage,
             "adapter_rouleau": self.v_adapter.get()}
+        self.app.synchroniser_ruban()
 
     # ------------------------------------------------------------------ calcul
     def _planifier(self) -> None:
@@ -480,7 +482,9 @@ class DialogueImpression(tk.Toplevel):
         except ValueError as exc:
             self._afficher_erreur(str(exc))
             return
-        self.rots = rotations(self.pages, self._rotation(), reg.largeur_tete_mm)
+        # la rotation 90° du ruban ne concerne pas les planches A4/A3
+        rotation = "auto" if planche and self.app.ruban_mm() else self._rotation()
+        self.rots = rotations(self.pages, rotation, reg.largeur_tete_mm)
         depasse = []
         if rouleau:
             depasse = [p for p, rot in zip(self.pages, self.rots)

@@ -236,6 +236,12 @@ def adapter_au_rouleau(etiquettes: list[Etiquette], largeur_rouleau_mm: float, m
     return sorties, avert
 
 
+def hauteur_pour_ruban(ruban_mm: float, marge_hb: float = MARGE_HB_DEFAUT, referentiel: str = "iso20560") -> float:
+    """Plus grande hauteur d'étiquette (au 1/10 mm) tenant, marges et contour compris, sur un ruban continu."""
+    modele = Etiquette("Ruban", hauteur_mm=ruban_mm, referentiel=referentiel)
+    return adapter_au_rouleau([modele], ruban_mm, marge_hb, 0.0, True)[0][0].hauteur_mm
+
+
 def centrer_sur_rouleau(pages: list[Page], rots: list[bool], largeur_rouleau_mm: float) -> list[Page]:
     """Élargit chaque page à la largeur du rouleau (dans le sens du travers) et y centre l'étiquette."""
     if not largeur_rouleau_mm or largeur_rouleau_mm <= 0:

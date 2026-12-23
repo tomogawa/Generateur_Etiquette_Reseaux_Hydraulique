@@ -60,6 +60,7 @@ SENS = {
     "aucun": "▭  Sans flèche",
 }
 HAUTEURS_STD = [26, 38, 50, 75, 100]
+RUBANS_MM = [26, 50, 100]  # hauteurs des rubans continus utilisés (mm)
 TYPES = {
     "tuyauterie": "Repérage de tuyauterie",
     "qr": "Étiquette QR code (équipement, vanne, point de mesure…)",

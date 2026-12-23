@@ -1,6 +1,6 @@
 ﻿produit;formule;complement;groupe;pictos;sens;hauteur;quantite;referentiel
-Acide sulfurique;;96 % — L-101;;;droite;38;2;iso20560
-Soude;;30 % — L-102;;;gauche;38;2;iso20560
-Eau déminéralisée;;Départ;;;droite;26;4;iso20560
-Eau glacée;H2O;Départ 7 °C;eau;;droite;26;3;iso20560
-Acide chlorhydrique;;33 %;;GHS05|GHS07;double;38;1;iso20560
+Acide sulfurique;;96 % — L-101;;;droite;;2;mono
+Soude;;30 % — L-102;;;gauche;;2;mono
+Eau déminéralisée;;Départ;;;droite;;4;mono
+Eau glacée;H2O;Départ 7 °C;eau;;droite;;3;mono
+Acide chlorhydrique;;33 %;;GHS05|GHS07;droite;;1;mono

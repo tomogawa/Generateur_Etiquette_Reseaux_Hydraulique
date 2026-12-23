@@ -856,3 +856,65 @@ def test_liste_lisible_avec_mise_a_echelle(tmp_path, monkeypatch):
         assert app.icones.disque.width() == app.px(18)
     finally:
         app._quitter()
+
+
+# --- v2.9 : hauteur du ruban continu --------------------------------------------------
+@pytest.mark.parametrize("ref", ["mono", "iso20560", "nfx08100"])
+@pytest.mark.parametrize("ruban", [26, 50, 100])
+def test_hauteur_pour_ruban(ruban, ref):
+    """L'étiquette remplit le ruban sans être réduite, même courte, et la tête TSC l'accepte."""
+    from etiquettes import tspl
+    from etiquettes.rendu_pdf import (
+        adapter_au_rouleau,
+        centrer_sur_rouleau,
+        hauteur_pour_ruban,
+        pages_unitaires,
+        rotations,
+    )
+    h = hauteur_pour_ruban(ruban, 5, ref)
+    etqs = [Etiquette("Air", hauteur_mm=h, referentiel=ref).valider(),
+            Etiquette("Acide sulfurique", "H2SO4", "96 %", "acide", ["corrosif"], hauteur_mm=h, referentiel=ref).valider(),
+            Etiquette("Vanne", type="qr", identifiant="X-1", hauteur_mm=h, referentiel=ref).valider()]
+    adaptees, avert = adapter_au_rouleau(etqs, ruban, 5, 0, True)
+    assert all(a.hauteur_mm == h for a in adaptees[:2]) and not [x for x in avert if "Vanne" not in x]
+    pages = pages_unitaires(adaptees, 5, 0)
+    rots = rotations(pages, True)
+    assert all(ruban - 0.3 <= p.hauteur <= ruban + 0.05 for p in pages[:2])
+    pages = centrer_sur_rouleau(pages, rots, ruban)
+    assert not tspl.verifier(pages, rots, tspl.ReglagesTSPL())
+
+
+def test_choix_du_ruban_interface(tmp_path, monkeypatch, registre_temp):
+    from etiquettes import dialogues, gui
+    app = _app_test(tmp_path, monkeypatch)
+    try:
+        monkeypatch.setattr(dialogues.impression, "disponible", lambda: (True, ""))
+        monkeypatch.setattr(dialogues.impression, "lister_imprimantes", lambda: (["TSC TC210"], "TSC TC210"))
+        questions = []
+        monkeypatch.setattr(gui.messagebox, "askyesno", lambda *a, **k: questions.append(a) or True)
+        app.v_nom.set("Air")
+        app.v_hauteur.set("38")
+        app._ajouter_ou_maj()
+        for ruban in (26, 100, 50):
+            app.v_ruban.set(f"{ruban} mm")
+            app._choisir_ruban()
+            assert app.liste[0].hauteur_mm == float(app.v_hauteur.get()) < ruban
+        assert len(questions) == 3                              # la liste suit chaque changement de ruban
+        d = dialogues.DialogueImpression(app, "liste")
+        assert d.v_mode.get() == "Une par page" and d.v_largeur_support.get() == "50.0"
+        assert d.rots == [True] and d.pages[0].hauteur == pytest.approx(50) and not d.avert_rouleau
+        d.v_mode.set("Planche")
+        d._calculer()
+        assert d.rots == [False]                                # planche A4 : pas de rotation forcée
+        d.v_mode.set("Une par page")
+        d.v_largeur_support.set("26")
+        d._memoriser()                                          # changement fait dans la fenêtre Imprimer
+        assert app.ruban_mm() == 26
+        d.destroy()
+        app._sauver_session()
+        app.v_ruban.set(gui.RUBAN_LIBRE)
+        app.reglages_impression = {}
+        app._charger_session()
+        assert app.ruban_mm() == 26                             # retrouvé au prochain lancement
+    finally:
+        app._quitter()

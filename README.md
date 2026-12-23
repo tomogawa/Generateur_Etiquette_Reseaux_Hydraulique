@@ -1,6 +1,6 @@
-# Générateur d'étiquettes — Réseaux hydrauliques (v2.8)
+# Générateur d'étiquettes — Réseaux hydrauliques (v2.9)
 
-> 📘 **Débutant ? Suivez la procédure pas à pas illustrée : [Procedure_utilisation_v2.8.pdf](Procedure_utilisation_v2.8.pdf).**
+> 📘 **Débutant ? Suivez la procédure pas à pas illustrée : [Procedure_utilisation_v2.9.pdf](Procedure_utilisation_v2.9.pdf).**
 >
 > Rapport d'audit de conception et corrections : voir [AUDIT.md](AUDIT.md).
 
@@ -10,6 +10,12 @@ code couleur par famille de fluide, **sens d'écoulement**, nom + formule chimiq
 **PNG 300 dpi**, et génération **par lot** sur planches A4/A3 avec traits de coupe.
 
 ![Interface](docs/capture_interface.png)
+
+## Nouveautés de la v2.9
+
+- **Hauteur du ruban** (26, 50 ou 100 mm) dans le formulaire : règle la hauteur de l'étiquette, la largeur du
+  rouleau et la rotation ; la longueur est calculée. Propose d'ajuster les lignes déjà dans la liste.
+- CSV : une case `hauteur` vide prend la hauteur adaptée au ruban choisi.
 
 ## Nouveautés de la v2.8
 
@@ -129,6 +135,9 @@ envoie directement à l'imprimante choisie, **en taille réelle (100 %)** :
   « Adapter la hauteur au rouleau » (coché par défaut), la hauteur des étiquettes concernées est
   réduite automatiquement (l'aperçu indique de combien) et l'étiquette est centrée sur le rouleau.
 - **Planche A4/A3** : pour imprimantes de bureau.
+- **Ruban continu (usage courant)** : choisissez « Hauteur du ruban » dans le formulaire ; largeur du rouleau et
+  rotation 90° sont alors préréglées. En *Auto*, une étiquette de moins de 108 mm n'est pas pivotée et serait
+  réduite pour tenir en travers du ruban.
 - **Rotation** : *Auto* pivote seulement les étiquettes plus larges que la tête d'impression
   (108 mm sur TSC TC210), *90°* les pivote toutes.
 - Nombre de copies ; l'imprimante et les réglages sont mémorisés.
@@ -215,8 +224,8 @@ python -m etiquettes catalogue
 
 ### Format CSV (lot)
 
-> 📄 Note pratique illustrée : [Note_CSV_liste_impression_v2.8.pdf](Note_CSV_liste_impression_v2.8.pdf) ·
-> fiche express d'une page : [Fiche_import_impression_v2.8.pdf](Fiche_import_impression_v2.8.pdf) ·
+> 📄 Note pratique illustrée : [Note_CSV_liste_impression_v2.9.pdf](Note_CSV_liste_impression_v2.9.pdf) ·
+> fiche express d'une page : [Fiche_import_impression_v2.9.pdf](Fiche_import_impression_v2.9.pdf) ·
 > modèle à remplir : [exemples/modele_liste_impression.csv](exemples/modele_liste_impression.csv)
 
 En-tête obligatoire, séparateur `;` ou `,` détecté, UTF-8 ou Windows-1252 (Excel) :
@@ -258,7 +267,7 @@ etiquettes/
 ├── __main__.py       ligne de commande
 ├── data/             catalogue.json, referentiels.json
 └── assets/           pictogrammes, police Liberation Sans (OFL), icône
-Procedure_utilisation_v2.8.pdf  procédure illustrée pour débutant
+Procedure_utilisation_v2.9.pdf  procédure illustrée pour débutant
 tests/                tests automatiques (python -m pytest)
 archive/legacy_latex/ ancienne version LaTeX (référence)
 ```
