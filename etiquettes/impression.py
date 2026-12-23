@@ -27,6 +27,7 @@ _DMPAPER_USER = 256
 _DMORIENT_PORTRAIT, _DMORIENT_LANDSCAPE = 1, 2
 _DM_IN_BUFFER, _DM_OUT_BUFFER = 8, 2
 _PRINTER_ENUM_LOCAL, _PRINTER_ENUM_CONNECTIONS = 2, 4
+_JOB_FINI = 0x4 | 0x80 | 0x100  # en suppression, imprimé, supprimé
 _DPI_MAX = 600
 _PIXELS_MAX = 60e6
 
@@ -118,6 +119,25 @@ def envoyer_brut(imprimante: str, donnees: bytes, titre: str = "Étiquettes") ->
             raise ErreurImpression(f"Échec de l'envoi à « {imprimante} » : {(r.stderr or r.stdout).strip()}")
     finally:
         Path(chemin).unlink(missing_ok=True)
+
+
+def travail_en_attente(imprimante: str, titre: str) -> bool | None:
+    """Le travail ``titre`` est-il encore dans la file de l'imprimante ? (None : impossible de le savoir)
+
+    La file se vide quand les données sont transmises : l'imprimante peut encore finir son tampon.
+    """
+    if sys.platform != "win32":
+        return None
+    import win32print
+    try:
+        h = win32print.OpenPrinter(imprimante)
+        try:
+            travaux = win32print.EnumJobs(h, 0, 999, 1)
+        finally:
+            win32print.ClosePrinter(h)
+    except Exception:  # noqa: BLE001 — pywintypes.error : file inaccessible
+        return None
+    return any(t.get("pDocument") == titre and not t.get("Status", 0) & _JOB_FINI for t in travaux)
 
 
 def imprimer(pages: list[Page], imprimante: str, copies: int = 1, rotation=False,

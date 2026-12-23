@@ -11,6 +11,8 @@ from PIL import Image as PILImage
 from PIL import ImageDraw, ImageTk
 
 from . import impression, registre, tspl
+from .lots import Lot, organiser
+from .modele import RUBANS_MM, Etiquette, charger_referentiels
 from .rendu_image import rendre_page
 from .rendu_pdf import (
     adapter_au_rouleau,
@@ -21,7 +23,7 @@ from .rendu_pdf import (
     resume_pages,
     rotations,
 )
-from .ui_commun import CadreDefilant, InfoBulle, ouvrir
+from .ui_commun import CadreDefilant, InfoBulle, ouvrir, signal_sonore
 
 C_OK = "#15803D"
 C_ERREUR = "#B91C1C"
@@ -179,6 +181,7 @@ class DialogueImpression(tk.Toplevel):
         self.transient(app)
         self.pages: list = []
         self.etiquettes: list = []
+        self.travaux: list[tuple[Lot, list, list]] = []  # (lot, pages, rotations), un par ruban à charger
         self.index = 0
         self._job = None
         self._img = None
@@ -187,6 +190,7 @@ class DialogueImpression(tk.Toplevel):
 
         self.v_source = tk.StringVar(value=source if (source == "courante" or app.liste) else "courante")
         self.v_mode = tk.StringVar(value="Une par page" if self.v_source.get() == "courante" or app.ruban_mm()
+                                   or any(e.ruban_mm for e in app.liste)
                                    else app.v_mode.get())
         self.v_format = tk.StringVar(value=app.v_format.get())
         self.v_orientation = tk.StringVar(value=app.v_orientation.get())
@@ -306,8 +310,9 @@ class DialogueImpression(tk.Toplevel):
 
         titre(g, "Options", 10)
         ttk.Label(g, text="Rotation :", background=B).grid(row=11, column=0, sticky="w")
-        ttk.Combobox(g, textvariable=self.v_rotation, values=list(ROTATIONS.values()), state="readonly", width=30
-                     ).grid(row=11, column=1, columnspan=3, sticky="w")
+        self.cb_rotation = ttk.Combobox(g, textvariable=self.v_rotation, values=list(ROTATIONS.values()), state="readonly", width=30
+                     )
+        self.cb_rotation.grid(row=11, column=1, columnspan=3, sticky="w")
         ttk.Label(g, text="Copies :", background=B).grid(row=12, column=0, sticky="w", pady=(4, 0))
         ttk.Spinbox(g, textvariable=self.v_copies, from_=1, to=999, width=5).grid(row=12, column=1, sticky="w",
                                                                                    pady=(4, 0))
@@ -461,35 +466,40 @@ class DialogueImpression(tk.Toplevel):
         reg = self.reglages_tspl()
         rouleau = 0.0 if planche else self._rouleau()
         self.avert_rouleau = []
+        self.travaux = []
+        self.cb_rotation.state(["!disabled"])
         for w in self.w_tspl:
             w.state(["!disabled"] if tsc else ["disabled"])
         try:
             if self.v_source.get() == "courante":
                 self.etiquettes = [self.app.etiquette_pour_sortie(apercu=True)]
             else:
-                from .modele import Etiquette
                 self.etiquettes = [Etiquette.from_dict(e.to_dict()) for e in self.app.liste]
             if planche:
                 paysage = {"Auto": None, "Portrait": False, "Paysage": True}[self.v_orientation.get()]
                 self.pages = pages_planche(self.etiquettes, self.v_format.get(), paysage,
                                            traits_coupe=self.v_traits.get(), optimiser=self.v_optimiser.get())
             else:
-                etqs = self.etiquettes
-                if rouleau and self.v_adapter.get():
-                    etqs, self.avert_rouleau = adapter_au_rouleau(etqs, rouleau, *self.app.marges(),
-                                                                  self._rotation(), reg.largeur_tete_mm)
-                self.pages = pages_unitaires(etqs, *self.app.marges())
+                if self.v_source.get() == "courante":  # le rouleau choisi dans cette fenêtre fait foi
+                    e = self.etiquettes[0]
+                    e.ruban_mm = int(rouleau) if rouleau in RUBANS_MM and self._rotation() is True else 0
+                self.travaux = [self._pages_du_lot(lot, rouleau, reg.largeur_tete_mm)
+                                for lot in organiser(self.etiquettes, self.app.ruban_charge)]
+                self.etiquettes = [e for lot, _, _ in self.travaux for e in lot.etiquettes]
+                self.pages = [p for _, pages, _ in self.travaux for p in pages]
         except ValueError as exc:
             self._afficher_erreur(str(exc))
             return
-        # la rotation 90° du ruban ne concerne pas les planches A4/A3
-        rotation = "auto" if planche and self.app.ruban_mm() else self._rotation()
-        self.rots = rotations(self.pages, rotation, reg.largeur_tete_mm)
-        depasse = []
-        if rouleau:
-            depasse = [p for p, rot in zip(self.pages, self.rots)
-                       if (p.hauteur if rot else p.largeur) > rouleau + 0.05]
-            self.pages = centrer_sur_rouleau(self.pages, self.rots, rouleau)
+        if planche:  # la rotation 90° du ruban ne concerne pas les planches A4/A3
+            self.rots = rotations(self.pages, "auto" if self.app.ruban_mm() else self._rotation(), reg.largeur_tete_mm)
+        else:
+            self.rots = [r for _, _, rots in self.travaux for r in rots]
+        sur_ruban = bool(self.travaux) and all(lot.ruban_mm for lot, _, _ in self.travaux)
+        if sur_ruban and self.v_source.get() == "liste":  # largeur imposée par le ruban de chaque ligne
+            for w in (self.sp_rouleau, self.chk_adapter, self.cb_rotation):
+                w.state(["disabled"])
+        depasse = [p for lot, pages, rots in self.travaux for p, rot in zip(pages, rots)
+                   if (lot.ruban_mm or rouleau) and (p.hauteur if rot else p.largeur) > (lot.ruban_mm or rouleau) + 0.05]
         self._erreur_tspl = ""
         if tsc:
             err = tspl.verifier(self.pages, self.rots, reg)
@@ -498,6 +508,12 @@ class DialogueImpression(tk.Toplevel):
         n_rot = sum(self.rots)
         lignes = [f"Format calculé : {resume_pages(self.pages)}"
                   + (f" — {n_rot} page(s) pivotée(s) de 90°" if n_rot else "") + "."]
+        if self.travaux and (len(self.travaux) > 1 or sur_ruban):
+            lignes = [f"{len(self.travaux)} lot(s), un par ruban à charger :"]
+            lignes += [f"{i}. {lot.titre} : {lot.quantite} étiquette(s)" for i, (lot, _, _) in enumerate(self.travaux[:6], 1)]
+            if len(self.travaux) > 6:
+                lignes.append(f"… et {len(self.travaux) - 6} autre(s) lot(s).")
+            lignes.append("L'impression s'arrête avant chaque lot pour le changement de ruban.")
         if tsc:
             lignes.append(f"TSC {reg.dpi} dpi — découpe : {tspl.DECOUPES[reg.decoupe].lower()} — "
                           f"{tspl.SUPPORTS[reg.support].lower()}.")
@@ -512,7 +528,7 @@ class DialogueImpression(tk.Toplevel):
         if depasse:
             lignes.append(f"⚠ {len(depasse)} page(s) plus large(s) que le rouleau de {rouleau:g} mm : les bords "
                           "(traits du contour) seront rognés. Cochez « Adapter la hauteur au rouleau ».")
-        elif not planche and not rouleau:
+        elif not planche and not rouleau and not sur_ruban:
             lignes.append("Conseil : indiquez la largeur du rouleau, sinon une étiquette plus large que le support "
                           "aura ses traits haut/bas rognés.")
         if self._erreur_tspl:
@@ -521,6 +537,26 @@ class DialogueImpression(tk.Toplevel):
         self.lbl_info.configure(foreground=C_ERREUR if self._erreur_tspl else "#111827")
         self._etat_boutons()
         self._afficher()
+
+    def _pages_du_lot(self, lot: Lot, rouleau: float, tete_mm: float) -> tuple[Lot, list, list]:
+        """Pages prêtes à envoyer ; le ruban du lot l'emporte sur le rouleau et la rotation de la fenêtre."""
+        largeur = lot.ruban_mm or rouleau
+        rotation = True if lot.ruban_mm else self._rotation()
+        etqs = lot.etiquettes
+        if largeur and (lot.ruban_mm or self.v_adapter.get()):
+            etqs, avert = adapter_au_rouleau(etqs, largeur, *self.app.marges(), rotation, tete_mm)
+            self.avert_rouleau += avert
+        pages = pages_unitaires(etqs, *self.app.marges())
+        rots = rotations(pages, rotation, tete_mm)
+        return lot, centrer_sur_rouleau(pages, rots, largeur) if largeur else pages, rots
+
+    def _lot_de_la_page(self) -> str:
+        fin = 0
+        for lot, pages, _ in self.travaux:
+            fin += len(pages)
+            if self.index < fin:
+                return lot.titre
+        return ""
 
     def _afficher_erreur(self, msg: str) -> None:
         self.pages = []
@@ -562,7 +598,8 @@ class DialogueImpression(tk.Toplevel):
                                      cy + img.height / 2 + 3, fill="#9CA3AF", outline="")
         self.canvas.create_image(cx, cy, image=self._img)
         self.v_page.set(f"Page {self.index + 1} / {len(self.pages)}  —  {l:g} × {h:g} mm"
-                        + ("  (pivotée)" if rot else ""))
+                        + ("  (pivotée)" if rot else "")
+                        + (f"\n{self._lot_de_la_page()}" if any(t[0].ruban_mm for t in self.travaux) else ""))
 
     # ------------------------------------------------------------------ actions
     def _preparer(self) -> bool:
@@ -604,7 +641,16 @@ class DialogueImpression(tk.Toplevel):
         tsc = self.v_methode.get() == "tspl"
         reg = self.reglages_tspl()
         self.app.imprimante_preferee = imp
+        travaux = self.travaux
         self.destroy()
+        if any(lot.ruban_mm or lot.couleur for lot, _, _ in travaux):
+            def envoyer(lot_pages, lot_rots, lot_titre) -> list[str]:
+                if tsc:
+                    impression.envoyer_brut(imp, tspl.generer(lot_pages, reg, copies, lot_rots), lot_titre)
+                    return []
+                return impression.imprimer(lot_pages, imp, copies, lot_rots, lot_titre)
+            DialogueLots(self.app, travaux, imp, copies, envoyer)
+            return
 
         def travail():
             if tsc:
@@ -652,14 +698,232 @@ class DialogueImpression(tk.Toplevel):
         chemin = self._demander_fichier("prn", "Fichier TSPL")
         if not chemin:
             return
-        pages, rots, etqs, source, reg = self.pages, self.rots, self.etiquettes, self.v_source.get(), self.reglages_tspl()
+        etqs, source, reg = self.etiquettes, self.v_source.get(), self.reglages_tspl()
+        pages, travaux = self.pages, self.travaux
+        base = Path(chemin)
+        # un fichier par ruban : l'opérateur change de ruban entre deux envois
+        sorties = [(base if len(travaux) == 1 else base.with_name(f"{base.stem}_{lot.suffixe}{base.suffix}"), pg, rots)
+                   for lot, pg, rots in travaux]
+        existants = [f.name for f, _, _ in sorties if f != base and f.exists()]
+        if existants and not messagebox.askyesno("Remplacer", "Ces fichiers existent déjà :\n" + "\n".join(existants)
+                                                 + "\n\nLes remplacer ?", parent=self):
+            return
         self.destroy()
         self.app.memoriser_dossier(chemin)
 
         def travail():
-            Path(chemin).write_bytes(tspl.generer(pages, reg, copies, rots))
+            for f, pg, rots in sorties:
+                f.write_bytes(tspl.generer(pg, reg, copies, rots))
             registre.enregistrer(etqs)
-            return chemin
+            return sorties[0][0]
 
         self.app._en_tache(travail, "Fichier TSPL", apres=lambda p: self.app.confirmer_enregistrement(
-            p, f"Commandes TSC — {resume_pages(pages)} — découpe {tspl.DECOUPES[reg.decoupe].lower()}", source))
+            p, (f"{len(sorties)} fichiers, un par ruban — " if len(sorties) > 1 else "") + f"Commandes TSC — {resume_pages(pages)} — découpe {tspl.DECOUPES[reg.decoupe].lower()}", source))
+
+
+# ---------------------------------------------------------------------------
+# Impression guidée, un lot par ruban
+# ---------------------------------------------------------------------------
+class DialogueLots(tk.Toplevel):
+    """Demande de vérifier le ruban, imprime le lot, attend, appelle l'opérateur, puis passe au lot suivant.
+
+    Rien n'est envoyé à l'imprimante sans une validation de l'opérateur pour ce lot.
+    """
+
+    INTERVALLE_MS = 700
+
+    def __init__(self, app, travaux: list[tuple[Lot, list, list]], imprimante: str, copies: int, envoyer) -> None:
+        super().__init__(app)
+        self.app, self.travaux, self.imprimante, self.copies, self.envoyer = app, travaux, imprimante, copies, envoyer
+        self.i = 0
+        self.faits: list[Lot] = []
+        self.passes: list[Lot] = []
+        self.avertissements: list[str] = []
+        self.etat = "verifier"  # verifier -> envoi -> attente -> verifier… -> fini
+        self._job = None
+        self.title("Impression par lots")
+        self.configure(bg="white", padx=22, pady=18)
+        self.resizable(False, False)
+        self.transient(app)
+        self.v_etape, self.v_titre, self.v_consigne, self.v_detail = (tk.StringVar() for _ in range(4))
+        larg = app.px(520)
+        tk.Label(self, textvariable=self.v_etape, bg="white", fg=C_DISCRET, anchor="w", font=("Segoe UI", 10)).pack(fill="x")
+        bande = tk.Frame(self, bg="white")
+        bande.pack(fill="x", pady=(6, 8))
+        self.pastille = tk.Canvas(bande, width=app.px(84), height=app.px(56), bg="white", highlightthickness=0)
+        self.pastille.pack(side="left", padx=(0, 14))
+        tk.Label(bande, textvariable=self.v_titre, bg="white", anchor="w", justify="left", wraplength=larg - app.px(100),
+                 font=("Segoe UI", 17, "bold")).pack(side="left", fill="x")
+        tk.Label(self, textvariable=self.v_consigne, bg="white", anchor="w", justify="left", wraplength=larg,
+                 font=("Segoe UI", 11)).pack(fill="x")
+        tk.Label(self, textvariable=self.v_detail, bg="white", fg=C_DISCRET, anchor="w", justify="left", wraplength=larg
+                 ).pack(fill="x", pady=(8, 0))
+        self.barre = ttk.Progressbar(self, maximum=len(travaux), length=larg)
+        self.barre.pack(fill="x", pady=(12, 12))
+        b = tk.Frame(self, bg="white")
+        b.pack(fill="x")
+        self.btn_ok = ttk.Button(b, style="Accent.TButton", command=self._valider)
+        self.btn_ok.pack(side="right")
+        self.btn_passer = ttk.Button(b, text="Passer ce lot", command=self._passer)
+        self.btn_passer.pack(side="right", padx=6)
+        self.btn_arreter = ttk.Button(b, text="Arrêter", command=self._arreter)
+        self.btn_arreter.pack(side="left")
+        self.protocol("WM_DELETE_WINDOW", self._arreter)
+        self._demander()
+        _centrer(self, app)
+        self.grab_set()
+
+    @property
+    def lot(self) -> Lot:
+        return self.travaux[self.i][0]
+
+    def _titre_travail(self) -> str:
+        return f"Étiquettes lot {self.i + 1}/{len(self.travaux)} - {self.lot.titre}"
+
+    def _peindre(self, lot: Lot | None) -> None:
+        c, l, h = self.pastille, self.app.px(84), self.app.px(56)
+        c.delete("all")
+        if lot is None:
+            c.create_image(l / 2, h / 2, image=self.app.icones.ok)
+            return
+        teinte = charger_referentiels().get("couleurs_ruban", {}).get(lot.couleur)
+        c.create_rectangle(2, 2, l - 2, h - 2, fill=teinte or "white", outline="#374151", width=2,
+                           dash=() if teinte else (4, 3))
+        if not teinte:  # transparent, couleur inconnue ou non précisée : pas de teinte inventée
+            c.create_text(l / 2, h / 2, text=lot.couleur or "?", width=l - 8, fill="#374151")
+
+    def _demander(self) -> None:
+        """Étape de vérification : l'opérateur valide le ruban avant l'envoi du lot."""
+        lot, self.etat = self.lot, "verifier"
+        self.v_etape.set(f"Lot {self.i + 1} sur {len(self.travaux)}  ·  imprimante « {self.imprimante} »")
+        self.v_titre.set(lot.titre)
+        change = ("Attendez que la dernière étiquette soit sortie, puis changez le ruban de l'imprimante.\n"
+                  if self.faits else "")
+        taille = f"{lot.ruban_mm} mm" if lot.ruban_mm else "à vérifier"
+        self.v_consigne.set(f"{change}Vérifiez le ruban chargé avant de lancer ce lot :\n"
+                            f"   •  taille : {taille}\n   •  couleur : {lot.couleur or 'non précisée dans la liste'}")
+        noms = [f"{e.quantite} × {e.libelle}" + (f" ({e.complement})" if e.complement else "") for e in lot.etiquettes]
+        self.v_detail.set(f"{lot.quantite} étiquette(s)" + (f", {self.copies} copies de chacune" if self.copies > 1 else "")
+                          + " : " + ", ".join(noms[:6]) + (f"… et {len(noms) - 6} autre(s) ligne(s)" if len(noms) > 6 else ""))
+        self._peindre(lot)
+        self.btn_ok.configure(text="Ruban vérifié : imprimer ce lot")
+        self.btn_ok.state(["!disabled"])
+        self.btn_passer.state(["!disabled"])
+        self.btn_arreter.state(["!disabled"])
+        self.barre["value"] = self.i
+        self._appeler()
+
+    def _appeler(self, fin: bool = False) -> None:
+        signal_sonore(self, fin)
+        self.deiconify()
+        self.lift()
+        self.focus_force()  # aucun bouton n'a le focus : Entrée ou Espace ne lancent pas un lot par erreur
+
+    def _valider(self) -> None:
+        if self.etat == "verifier":
+            self._envoyer()
+        elif self.etat == "attente":
+            self._lot_termine()
+        elif self.etat == "fini":
+            self.destroy()
+
+    def _arreter(self) -> None:
+        if self.etat != "envoi":  # pendant l'envoi, on ne saurait pas dire si le lot est parti
+            self.destroy()
+
+    def _envoyer(self) -> None:
+        self.etat = "envoi"
+        self.btn_arreter.state(["disabled"])
+        lot, pages, rots = self.travaux[self.i]
+        titre = self._titre_travail()
+        self.btn_ok.state(["disabled"])
+        self.btn_passer.state(["disabled"])
+        self.v_consigne.set("Envoi du lot à l'imprimante…")
+
+        def travail():
+            avert = self.envoyer(pages, rots, titre)
+            try:
+                registre.enregistrer(lot.etiquettes)
+            except Exception as exc:  # noqa: BLE001 — le lot est parti : ne pas proposer de le réimprimer
+                avert = [*avert, f"Lot imprimé, mais registre QR non mis à jour : {exc}"]
+            return avert
+        fut = self.app._executor.submit(travail)
+
+        def suivre() -> None:
+            self._job = None
+            if not fut.done():
+                self._job = self.after(60, suivre)
+                return
+            exc = fut.exception()
+            if exc:
+                messagebox.showerror("Échec de l'impression", f"{lot.titre}\n\n{exc}\n\nCorrigez puis relancez ce lot. Si des étiquettes "
+                                     "sont déjà sorties, elles seront imprimées de nouveau.", parent=self)
+                self._demander()
+                return
+            self.faits.append(lot)
+            self.app.ruban_charge = lot.cle
+            self.app._sauver_session()
+            self.avertissements += [a for a in fut.result() if a not in self.avertissements]
+            self.etat = "attente"
+            self.v_consigne.set("Impression en cours. Attendez l'arrêt de l'imprimante : ne changez pas encore le ruban.")
+            self.btn_ok.configure(text="L'impression est terminée")
+            self.btn_ok.state(["!disabled"])
+            self.btn_arreter.state(["!disabled"])
+            self._job = self.after(self.INTERVALLE_MS, attendre)
+
+        def attendre() -> None:
+            self._job = None
+            if self.etat != "attente":
+                return
+            if impression.travail_en_attente(self.imprimante, titre) is not False:  # None : l'opérateur confirme lui-même
+                self._job = self.after(self.INTERVALLE_MS, attendre)
+            else:
+                self._lot_termine()
+        self._job = self.after(60, suivre)
+
+    def _lot_termine(self) -> None:
+        if self._job:
+            self.after_cancel(self._job)
+            self._job = None
+        self._suivant()
+
+    def _passer(self) -> None:
+        self.passes.append(self.lot)
+        self._suivant()
+
+    def _suivant(self) -> None:
+        self.i += 1
+        if self.i < len(self.travaux):
+            self._demander()
+            return
+        self.etat = "fini"
+        self.barre["value"] = len(self.travaux)
+        self.v_etape.set("Terminé")
+        self.v_titre.set("Tous les lots sont envoyés" if not self.passes else "Impression terminée")
+        self.v_consigne.set(self._bilan())
+        self.v_detail.set("\n\n".join(self.avertissements))
+        self._peindre(None)
+        self.btn_ok.configure(text="Fermer")
+        self.btn_ok.state(["!disabled"])
+        self.btn_passer.pack_forget()
+        self.btn_arreter.pack_forget()
+        self._appeler(fin=True)
+
+    def _bilan(self) -> str:
+        n = sum(lot.quantite for lot in self.faits) * self.copies
+        texte = f"{len(self.faits)} lot(s) sur {len(self.travaux)} imprimé(s), {n} étiquette(s)."
+        restants = [t[0] for t in self.travaux if t[0] not in self.faits]
+        if restants:
+            texte += " Non imprimé(s) : " + ", ".join(lot.titre for lot in restants) + "."
+        return texte
+
+    def destroy(self) -> None:
+        if self._job:
+            self.after_cancel(self._job)
+            self._job = None
+        complet = len(self.faits) == len(self.travaux)
+        try:
+            self.app._statut(("✔ " if complet else "⚠ ") + self._bilan(), C_OK if complet else C_ERREUR)
+        except tk.TclError:
+            pass  # l'application se ferme
+        super().destroy()

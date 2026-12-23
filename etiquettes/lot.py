@@ -6,8 +6,8 @@ Colonnes reconnues (en-tête obligatoire, ordre libre, séparateur ; ou , détec
     type ; qr ; identifiant ; qr_contenu ; legende          (colonnes QR, facultatives)
 
 - ``ruban`` : hauteur du ruban continu, 26, 50 ou 100 (mm). La ``hauteur`` vide est alors celle qui remplit
-  ce ruban, et l'interface règle « Hauteur du ruban ». Une liste s'imprime sur un seul ruban : si le fichier en
-  mélange plusieurs, on en importe un à la fois.
+  ce ruban. ``couleur`` : couleur de ce ruban. Un même fichier peut mélanger les rubans : l'impression les
+  regroupe en lots (voir ``lots.py``).
 - ``produit`` peut remplacer ``nom`` : les champs vides sont alors complétés
   depuis le catalogue (formule, groupe, pictos).
 - ``pictos`` : codes ou noms séparés par | , ou espace (ex. ``GHS05|GHS07``).
@@ -41,9 +41,11 @@ from .modele import (
 ID_PROVISOIRE = "__a_attribuer__"
 
 COLONNES = ["nom", "formule", "complement", "groupe", "pictos", "sens", "hauteur", "quantite", "referentiel",
-            "type", "qr", "identifiant", "qr_contenu", "legende", "afficher_id", "fleche", "texte_libre", "alignement", "ruban"]
+            "type", "qr", "identifiant", "qr_contenu", "legende", "afficher_id", "fleche", "texte_libre", "alignement", "ruban",
+            "couleur"]
 _ALIAS = {"produit": "produit", "fluide": "nom", "complément": "complement", "quantité": "quantite",
           "hauteur_mm": "hauteur", "ruban_mm": "ruban", "hauteur_ruban": "ruban", "hauteur du ruban": "ruban",
+          "couleur_ruban": "couleur", "couleur du ruban": "couleur",
           "référentiel": "referentiel", "direction": "sens", "qte": "quantite",
           "texte": "texte_libre", "texte libre": "texte_libre", "id": "identifiant", "légende": "legende", "contenu_qr": "qr_contenu", "url": "qr_contenu"}
 
@@ -80,7 +82,7 @@ def _lignes(chemin: str | Path) -> list[tuple[int, dict]]:
                 continue
             cle = k.strip().lower()
             row[_ALIAS.get(cle, cle)] = cellule_lue((v or "").strip())
-        if any(v for k, v in row.items() if k != "ruban"):  # un ruban recopié seul ne fait pas une étiquette
+        if any(v for k, v in row.items() if k not in ("ruban", "couleur")):  # un ruban recopié seul ne fait pas une étiquette
             lignes.append((num, row))
     return lignes
 
@@ -109,13 +111,14 @@ def lire_csv(chemin: str | Path, defauts: dict | None = None,
     ``prefixe_auto`` : préfixe des identifiants attribués aux lignes QR sans identifiant
     (``None`` = pas d'attribution, ces lignes sont alors en erreur).
     ``ruban`` : ne garder que les lignes de ce ruban ; il vaut pour toutes si le fichier n'en indique aucun.
+    ``defauts["ruban"]`` : ruban des lignes d'un fichier qui n'en indique aucun.
     ``defauts["marge_hb"]`` : marge haut/bas (mm) déduite du ruban pour calculer la hauteur.
     """
     from .rendu_pdf import MARGE_HB_DEFAUT, hauteur_pour_ruban
     defauts = defauts or {}
     lignes = _lignes(chemin)
     rubans = _compter_rubans(lignes)
-    commun = next(iter(rubans)) if len(rubans) == 1 else (ruban or 0) if not rubans else 0
+    commun = next(iter(rubans)) if len(rubans) == 1 else 0 if rubans else (ruban or int(defauts.get("ruban") or 0))
     hauteurs: dict[tuple, float] = {}
     etiquettes, erreurs, sans_id = [], [], []
     for num, row in lignes:
@@ -153,6 +156,8 @@ def lire_csv(chemin: str | Path, defauts: dict | None = None,
                 style_fleche=(row.get("fleche") or defauts.get("style_fleche", "separee")).lower(),
                 texte_libre=row.get("texte_libre", "").replace("\\n", "\n"),
                 alignement=(row.get("alignement") or "centre").lower().replace("é", "e"),
+                ruban_mm=r,
+                couleur=row.get("couleur", ""),
             )
             if isinstance(e.qr, str):
                 e.qr = e.qr.strip().lower() in ("1", "oui", "o", "x", "true", "vrai", "yes")
@@ -172,8 +177,7 @@ def lire_csv(chemin: str | Path, defauts: dict | None = None,
     return etiquettes, erreurs
 
 
-def ecrire_csv(etiquettes: list[Etiquette], chemin: str | Path, ruban: float = 0) -> Path:
-    """``ruban`` : hauteur du ruban choisi (0 = aucun), retrouvée à la réimportation."""
+def ecrire_csv(etiquettes: list[Etiquette], chemin: str | Path) -> Path:
     chemin = Path(chemin)
     with chemin.open("w", encoding="utf-8-sig", newline="") as f:  # BOM : s'ouvre bien dans Excel
         w = csv.writer(f, delimiter=";")
@@ -184,5 +188,5 @@ def ecrire_csv(etiquettes: list[Etiquette], chemin: str | Path, ruban: float = 0
                         f"{e.hauteur_mm:g}", e.quantite, e.referentiel,
                         e.type, "oui" if e.qr else "", e.identifiant, e.qr_contenu, e.legende,
                         "oui" if e.afficher_id else "", e.style_fleche, e.texte_libre, e.alignement,
-                        f"{ruban:g}" if ruban else ""]])
+                        e.ruban_mm or "", e.couleur]])
     return chemin

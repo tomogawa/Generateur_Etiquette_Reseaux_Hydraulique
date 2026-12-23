@@ -109,6 +109,24 @@ def lire_ruban(valeur) -> int:
     return int(v)
 
 
+_FEMININS = {"blanche": "blanc", "verte": "vert", "bleue": "bleu", "grise": "gris", "noire": "noir", "violette": "violet",
+             "claire": "clair", "foncee": "foncé", "fonce": "foncé", "argentee": "argent", "argente": "argent"}
+
+
+def lire_couleur(valeur) -> str:
+    """Couleur du ruban, écrite toujours de la même façon (« Verte », « VERT » -> « vert ») pour grouper les lots.
+
+    Les couleurs connues sont dans ``referentiels.json`` ; une autre couleur est acceptée,
+    sans ses accents (« doré » et « DORE » : même ruban).
+    """
+    mots = nettoyer_texte(valeur).lower().replace("-", " ").replace("_", " ").split()
+    texte = " ".join(_FEMININS.get(_sans_accents(m), m) for m in mots)[:40]
+    connues = {_sans_accents(c): c for c in charger_referentiels().get("couleurs_ruban", {})}
+    if _sans_accents(texte) in connues:
+        return connues[_sans_accents(texte)]
+    return " ".join(m if m == "foncé" else _sans_accents(m) for m in texte.split())
+
+
 def nettoyer_texte(texte) -> str:
     """Supprime les caractères de contrôle (tabulation, retour chariot…) et les espaces superflus."""
     import unicodedata
@@ -183,6 +201,9 @@ class Etiquette:
     # --- Texte libre enrichi (remplace nom/formule/complément sur l'étiquette s'il est saisi) ---
     texte_libre: str = ""         # balisage : voir texte_riche.py ([gras] [italique] [souligne] [barre] [taille=N])
     alignement: str = "centre"    # "centre", "gauche" ou "droite"
+    # --- Ruban continu à charger pour cette étiquette (sans effet sur le dessin) ---
+    ruban_mm: int = 0             # 26, 50 ou 100 ; 0 = pas de ruban défini
+    couleur: str = ""             # couleur du ruban
 
     @property
     def avec_qr(self) -> bool:
@@ -202,6 +223,8 @@ class Etiquette:
             setattr(self, champ, nettoyer_texte(getattr(self, champ)))
         from .texte_riche import nettoyer as nettoyer_riche
         self.texte_libre = nettoyer_riche(self.texte_libre)
+        self.ruban_mm = lire_ruban(self.ruban_mm)
+        self.couleur = lire_couleur(self.couleur)
         if self.alignement not in ALIGNEMENTS:
             raise ValueError(f"Alignement inconnu : {self.alignement} (attendu : {', '.join(ALIGNEMENTS)})")
         if not self.nom and not self.texte_libre and self.type != "qr":  # une étiquette QR peut n'avoir aucun texte (QR seul)

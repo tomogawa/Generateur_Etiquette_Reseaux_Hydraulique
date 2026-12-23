@@ -124,7 +124,7 @@ def ecrire(nom, titre, pied, contenu, numeros=True, marge=36):
 
 
 def note_csv():
-    entete = ["produit", "formule", "complement", "groupe", "pictos", "sens", "hauteur", "quantite", "referentiel", "ruban"]
+    entete = ["produit", "formule", "complement", "groupe", "pictos", "sens", "hauteur", "quantite", "referentiel", "ruban", "couleur"]
     centre = style("legende", 8.5, textColor=GRIS, alignment=TA_CENTER)
     c = bandeau("Préparer et importer ma liste d'étiquettes (CSV)", f"Note pratique — Générateur d'étiquettes, version {V}")
     c += [
@@ -133,9 +133,10 @@ def note_csv():
         p("L'essentiel", H2),
         etapes(["Ouvrez le modèle **modele_liste_impression.csv** dans Excel.",
                 "Remplacez les exemples par vos étiquettes, **sans toucher à la première ligne**. Indiquez votre "
-                "**ruban** (26, 50 ou 100) sur chaque ligne.",
+                "**ruban** (26, 50 ou 100) et sa **couleur** sur chaque ligne.",
                 "Enregistrez en gardant le format **CSV**.",
-                "Dans le logiciel, cliquez sur **Importer CSV…**, contrôlez la liste, puis imprimez."]),
+                "Dans le logiciel, cliquez sur **Importer CSV…**, contrôlez la liste, puis imprimez : le logiciel "
+                "vous dit quel ruban charger."]),
         p("A. Créer le fichier CSV", H1),
         p("1. Partir d'un fichier existant", H2),
         p("• **Le modèle** : fichier **modele_liste_impression.csv**, fourni avec cette note (dossier **exemples** du projet). "
@@ -144,11 +145,11 @@ def note_csv():
           "**Exporter CSV…** Vous obtenez un fichier avec toutes les colonnes."),
         p("2. Remplir le tableau dans Excel", H2),
         tableau([entete,
-                 ["Acide sulfurique", "", "96 % — L-101", "", "", "droite", "", "2", "mono", "50"],
-                 ["Eau déminéralisée", "", "Départ", "", "", "droite", "", "4", "mono", "50"],
-                 ["Eau glacée", "H2O", "Départ 7 °C", "eau", "", "droite", "", "3", "mono", "50"],
-                 ["Acide chlorhydrique", "", "33 %", "", "GHS05|GHS07", "droite", "", "1", "mono", "50"]],
-                [15, 10, 15.5, 9, 17, 7.5, 9.8, 10.2, 12.5, 8.5], clair=True),
+                 ["Acide sulfurique", "", "96 % — L-101", "", "", "droite", "", "2", "mono", "26", "orange"],
+                 ["Eau déminéralisée", "", "Départ", "", "", "droite", "", "4", "mono", "50", "vert"],
+                 ["Eau glacée", "H2O", "Départ 7 °C", "eau", "", "droite", "", "3", "mono", "50", "vert"],
+                 ["Acide chlorhydrique", "", "33 %", "", "GHS05|GHS07", "droite", "", "1", "mono", "26", "orange"]],
+                [15.5, 9.8, 13.8, 9.2, 9, 7.5, 9.6, 10, 12.2, 7.6, 9], clair=True),
         Spacer(1, 5),
         p("Avec le **ruban**, laissez la **hauteur** vide : le logiciel la calcule. Pour un produit du **catalogue** (lignes 1, "
           "2 et 4 de l'exemple), laissez vides la formule, le groupe et les pictos : le logiciel les remplit. Pour un **autre "
@@ -173,13 +174,15 @@ def note_csv():
                  ["**sens**", "droite, gauche, double ou aucun", "Réglage affiché dans le logiciel"],
                  ["**ruban**", "Hauteur du ruban de l'imprimante : **26, 50 ou 100** (mm)",
                   "Celui des autres lignes, sinon réglage affiché dans le logiciel"],
+                 ["**couleur**", "Couleur du ruban à charger : vert, rose, bleu clair… Elle ne change pas l'impression",
+                  "« Couleur non précisée » s'affiche à l'impression"],
                  ["**hauteur**", "**Laissez vide pour imprimer sur ruban.** Sinon, un nombre en mm, de 10 à 300",
                   "Hauteur adaptée au ruban"],
                  ["**quantite**", "Nombre d'exemplaires, de 1 à 1000", "1"],
                  ["**referentiel**", "iso20560, nfx08100 ou mono", "Réglage affiché dans le logiciel"]], [15, 41, 28]),
-        *encadre("Un fichier par ruban", "Une liste s'imprime sur un seul ruban : faites un fichier par hauteur, par exemple "
-                 "**liste_26mm.csv** et **liste_50mm.csv**. Si un fichier en mélange plusieurs, le logiciel demande lequel "
-                 "importer ; chaque ligne doit alors avoir son ruban.", False),
+        *encadre("Un seul fichier pour tous les rubans", "Mettez toutes vos étiquettes dans le même fichier, dans n'importe quel "
+                 "ordre : le logiciel les regroupe par hauteur et par couleur de ruban. Si le fichier contient plusieurs "
+                 "hauteurs, chaque ligne doit indiquer la sienne.", False),
         p("Les groupes de fluide", H2),
         p("À recopier exactement, **en minuscules** et sans accent :"),
         tableau([["À écrire", "Fluide", "À écrire", "Fluide"],
@@ -195,29 +198,26 @@ def note_csv():
         p("C. Importer le fichier dans le logiciel", H1),
         image("note_liste.png", LARGEUR - 4),
         p("Bas de la fenêtre après l'import du modèle", centre),
-        etapes(["Cliquez sur **Importer CSV…**, choisissez votre fichier, puis **Ouvrir**. La colonne **ruban** règle toute seule "
-                "la **Hauteur du ruban**, la largeur du rouleau et la rotation. Si votre fichier n'a pas cette colonne, "
-                "choisissez d'abord la **Hauteur du ruban** dans le formulaire.",
-                "Les étiquettes apparaissent dans la **liste d'impression**. Contrôlez chaque ligne. Pour corriger : double-cliquez "
+        etapes(["Cliquez sur **Importer CSV…**, choisissez votre fichier, puis **Ouvrir**. Si votre fichier n'a pas de colonne "
+                "**ruban**, choisissez d'abord la **Hauteur du ruban** dans le formulaire.",
+                "Les étiquettes apparaissent dans la **liste d'impression**, rangées par ruban. Contrôlez chaque ligne. Pour corriger : double-cliquez "
                 "sur la ligne, modifiez, puis **Mettre à jour la ligne**.",
-                "Lisez le message en bas de la fenêtre : le **nombre de lignes importées** doit être celui de votre tableau, et le "
-                "**ruban** annoncé doit être celui qui est chargé dans l'imprimante.",
+                "Lisez le message en bas de la fenêtre : le **nombre de lignes importées** doit être celui de votre tableau.",
                 "Pour garder vos corrections, cliquez sur **Exporter CSV…** : ce fichier pourra être réimporté plus tard, avec "
-                "son ruban."]),
+                "les rubans et les couleurs."]),
         p("Il reste à cliquer sur **Imprimer la liste…** ou **Enregistrer la liste en PDF…**"),
-        p("Quand le logiciel pose une question", H2),
-        tableau([["Message", "Que répondre"],
-                 ["**Changement de ruban** : la liste contient déjà des lignes pour un autre réglage",
-                  "**Oui** pour vider la liste et passer au nouveau ruban (cas normal : la première liste est déjà imprimée). "
-                  "**Non** pour garder les anciennes lignes. **Annuler** pour ne rien importer."],
-                 ["**Plusieurs rubans** : le fichier en mélange plusieurs",
-                  "Choisissez le ruban chargé dans l'imprimante. Imprimez, puis réimportez le fichier pour le ruban suivant."],
-                 ["**Hauteur du ruban** : des lignes n'ont pas la bonne hauteur",
-                  "**Oui** pour les ajuster au ruban."]], [34, 50]),
+        p("L'impression, un lot par ruban", H2),
+        image("lot_ruban.png", 235),
+        tableau([["Ce qui s'affiche", "Que faire"],
+                 ["**Vérifiez le ruban chargé**", "Comparez la **taille** et la **couleur** avec le ruban de l'imprimante, puis cliquez "
+                  "sur **Ruban vérifié : imprimer ce lot**."],
+                 ["**Impression en cours**", "Attendez l'arrêt de l'imprimante."],
+                 ["Un **son**, puis **Changez le ruban**", "Une fois l'imprimante arrêtée, chargez le ruban demandé, puis validez. "
+                  "Rien ne s'imprime avant."]], [30, 54]),
         *encadre("Astuce", "Testez d'abord avec le modèle, sans rien changer. Vous devez obtenir **5 lignes et 12 étiquettes**, "
-                 "comme sur l'image, sur un ruban de 50 mm.", False),
+                 "comme sur l'image, en 2 lots : 26 mm orange et 50 mm vert.", False),
         *encadre("Attention", "L'import **ajoute** les lignes à la suite. N'importez pas deux fois le même fichier : les étiquettes "
-                 "seraient en double. Au besoin, cliquez sur **Vider** (repère 5) avant."),
+                 "seraient en double. Cliquez sur **Vider** (repère 5) une fois la liste imprimée."),
         PageBreak(),
         p("D. Le message « Import partiel » s'affiche", H1),
         p("Les lignes correctes sont importées, les autres sont ignorées et listées avec leur numéro. Ce numéro est celui de la "
@@ -257,23 +257,23 @@ def note_csv():
 def fiche():
     c = bandeau("Importer ma liste et l'imprimer sur ruban", f"Fiche express — Générateur d'étiquettes, version {V}", 17)
     c += [
-        p("Il vous faut : le logiciel ouvert et votre fichier **.csv** déjà rempli, un fichier par hauteur de ruban."),
+        p("Il vous faut : le logiciel ouvert et votre fichier **.csv** déjà rempli : un seul fichier, même pour "
+          "plusieurs rubans."),
         p("1. J'importe", H1),
         image("fiche_import.png", 262),
-        etapes(["**Hauteur du ruban** : si votre fichier a une colonne **ruban**, elle se règle toute seule à l'import. Sinon, "
-                "choisissez d'abord **26, 50 ou 100 mm**.",
-                "Cliquez sur **Vider** si la liste contient d'anciennes étiquettes.",
+        etapes(["Cliquez sur **Vider** si la liste contient d'anciennes étiquettes.",
                 "Cliquez sur **Importer CSV…**, choisissez votre fichier, puis **Ouvrir**.",
-                "Vérifiez les lignes (produit, sens, quantité, pictogrammes) et que le **ruban réglé est celui de "
-                "l'imprimante**.",
+                "Vérifiez les lignes (produit, sens, quantité, pictogrammes, **ruban** et **couleur**).",
                 "Cliquez sur **Imprimer la liste…**"], pas=1),
         p("2. J'imprime", H1),
-        image("fiche_impression.png", 190),
+        Table([[image("fiche_impression.png", 200), image("lot_ruban.png", 225)]],
+              style=[("VALIGN", (0, 0), (-1, -1), "MIDDLE")]),
         etapes(["Choisissez votre **imprimante à ruban**. Le reste est déjà réglé.",
-                "Contrôlez l'**aperçu** : l'étiquette doit remplir le ruban. La longueur est calculée toute seule.",
-                "Cliquez sur **Imprimer**."], 6, pas=1),
-        *encadre("Attention", "**Vous changez de ruban ?** Changez-le dans l'imprimante, importez le fichier suivant et répondez "
-                 "**Oui** pour vider la liste. Si « Import partiel » s'affiche, des lignes ont été refusées : voir la note CSV. "
+                "Contrôlez l'**aperçu**, puis cliquez sur **Imprimer**.",
+                "**Vérifiez le ruban chargé** (taille et couleur), puis validez : le lot s'imprime.",
+                "Au **son**, attendez l'arrêt de l'imprimante, **changez le ruban** demandé, puis validez le lot suivant."],
+               5, pas=1),
+        *encadre("Attention", "Si « Import partiel » s'affiche, des lignes ont été refusées : voir la note CSV. "
                  "Avant de coller, comparez les symboles de danger avec la FDS."),
     ]
     ecrire("Fiche_import_impression", f"Importer ma liste et l'imprimer — v{V}", "Fiche import et impression sur ruban continu", c,

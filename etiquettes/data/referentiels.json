@@ -15,6 +15,12 @@
     "extinction":          "Fluides d'extinction incendie"
   },
 
+  "couleurs_ruban": {
+    "blanc": "#FFFFFF", "jaune": "#FFD400", "orange": "#F47B20", "rouge": "#D1202F", "rose": "#F49AC1",
+    "violet": "#7E4A9E", "bleu": "#1F5FBF", "bleu clair": "#8EC9F0", "vert": "#2E9E4F", "vert clair": "#A4D65E",
+    "marron": "#8A5A33", "gris": "#9CA3AF", "argent": "#C9CDD2", "noir": "#1F2937", "transparent": ""
+  },
+
   "referentiels": {
     "iso20560": {
       "nom": "ISO 20560-1:2024 (international)",

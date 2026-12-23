@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 import tkinter as tk
 from pathlib import Path
 
@@ -15,6 +16,22 @@ def ouvrir(chemin: Path) -> None:
         subprocess.Popen(["open", str(chemin)])
     else:
         subprocess.Popen(["xdg-open", str(chemin)])
+
+
+def signal_sonore(widget: tk.Misc, fin: bool = False) -> None:
+    """Appelle l'opérateur : deux notes montantes (changer de ruban) ou trois (impression terminée)."""
+    if sys.platform != "win32":
+        widget.bell()
+        return
+
+    def jouer() -> None:
+        import winsound
+        try:
+            for f in ((660, 880, 1100) if fin else (880, 1175, 880, 1175)):
+                winsound.Beep(f, 220)
+        except RuntimeError:  # pas de sortie audio
+            pass
+    threading.Thread(target=jouer, daemon=True).start()
 
 
 class InfoBulle:

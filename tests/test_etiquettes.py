@@ -895,11 +895,13 @@ def test_choix_du_ruban_interface(tmp_path, monkeypatch, registre_temp):
         app.v_nom.set("Air")
         app.v_hauteur.set("38")
         app._ajouter_ou_maj()
-        for ruban in (26, 100, 50):
+        for ruban in (50, 26, 100):
             app.v_ruban.set(f"{ruban} mm")
             app._choisir_ruban()
-            assert app.liste[0].hauteur_mm == float(app.v_hauteur.get()) < ruban
-        assert len(questions) == 3                              # la liste suit chaque changement de ruban
+        assert len(questions) == 1 and app.liste[0].ruban_mm == 50   # demandé une fois : la ligne garde ensuite son ruban
+        assert 30 < app.liste[0].hauteur_mm < 50
+        app.v_ruban.set("50 mm")
+        app._choisir_ruban()
         d = dialogues.DialogueImpression(app, "liste")
         assert d.v_mode.get() == "Une par page" and d.v_largeur_support.get() == "50.0"
         assert d.rots == [True] and d.pages[0].hauteur == pytest.approx(50) and not d.avert_rouleau
@@ -965,19 +967,19 @@ def test_csv_plusieurs_rubans(tmp_path, registre_temp):
 def test_csv_ruban_aller_retour(tmp_path):
     from etiquettes.lot import rubans_du_csv
     etqs, _ = lire_csv(_csv(tmp_path, "Soude;L-1;;5;mono;;50"))
-    f = ecrire_csv(etqs, tmp_path / "e.csv", 50.0)
+    etqs[0].couleur = "vert"
+    f = ecrire_csv(etqs, tmp_path / "e.csv")
     assert rubans_du_csv(f) == {50: 1}
     assert [e.to_dict() for e in lire_csv(f)[0]] == [e.to_dict() for e in etqs]
-    assert rubans_du_csv(ecrire_csv(etqs, tmp_path / "e.csv")) == {}
 
 
-def test_modele_fourni_sur_ruban_50():
+def test_modele_fourni_deux_rubans():
     from pathlib import Path
 
     from etiquettes.lot import rubans_du_csv
     f = Path(__file__).parents[1] / "exemples" / "modele_liste_impression.csv"
     etqs, err = lire_csv(f)
-    assert not err and rubans_du_csv(f) == {50: 5} and sum(e.quantite for e in etqs) == 12
+    assert not err and rubans_du_csv(f) == {26: 3, 50: 2} and {e.couleur for e in etqs} == {"orange", "vert"} and sum(e.quantite for e in etqs) == 12
 
 
 def test_ligne_de_commande_ruban(tmp_path, registre_temp, capsys):
@@ -986,61 +988,13 @@ def test_ligne_de_commande_ruban(tmp_path, registre_temp, capsys):
     from etiquettes.__main__ import main
     f = _csv(tmp_path, "Air;;;2;mono;;26", "Acide sulfurique;96 % — L-101;;1;mono;;50")
     prn = tmp_path / "r.prn"
-    assert main(["lot", str(f), "-o", str(prn)]) == 2
-    assert "--ruban 26 ou --ruban 50" in capsys.readouterr().err and not prn.exists()
-    for ruban, autre in ((26, 50), (50, 26)):
+    assert main(["lot", str(f), "-o", str(prn)]) == 0           # plusieurs rubans : un fichier chacun
+    assert sorted(p.name for p in tmp_path.glob("*.prn")) == ["r_26mm.prn", "r_50mm.prn"]
+    for ruban in (26, 50):
         assert main(["lot", str(f), "-o", str(prn), "--ruban", str(ruban)]) == 0
         tailles = re.findall(rb"SIZE ([\d.]+) mm", prn.read_bytes())
         assert tailles == [str(ruban).encode()]  # l'étiquette remplit le ruban, même courte
     assert main(["lot", str(f), "-o", str(prn), "--ruban", "100"]) == 2
-
-
-def test_import_csv_regle_le_ruban(tmp_path, monkeypatch, registre_temp):
-    from etiquettes import gui
-    app = _app_test(tmp_path, monkeypatch)
-    try:
-        def importer(f):
-            monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(f))
-            app._importer_csv()
-        questions, reponses, avertis = [], [], []
-        monkeypatch.setattr(gui.messagebox, "askyesnocancel", lambda *a, **k: questions.append(a) or reponses.pop(0))
-        monkeypatch.setattr(gui.messagebox, "askyesno", lambda *a, **k: questions.append(a) or False)
-        monkeypatch.setattr(gui.messagebox, "showwarning", lambda *a, **k: avertis.append(a))
-        importer(_csv(tmp_path, "Soude;L-1;;5;mono;;26"))
-        assert app.ruban_mm() == 26 and not questions and "26 mm" in app.v_statut.get()
-        assert app.reglages_impression["largeur_support_mm"] == 26 and app.reglages_impression["rotation"] == "oui"
-        importer(_csv(tmp_path, "Azote;L-2;;1;mono;;26"))
-        assert len(app.liste) == 2 and not questions                  # même ruban : ajout direct
-        reponses[:] = [None, True]
-        f50 = _csv(tmp_path, "Eau adoucie;L-3;;6;mono;;50")
-        importer(f50)
-        assert len(app.liste) == 2 and app.ruban_mm() == 26           # annulé : rien ne change
-        importer(f50)
-        assert [e.nom for e in app.liste] == ["Eau adoucie"] and app.ruban_mm() == 50 and len(questions) == 2
-        importer(_csv(tmp_path, "Eau;;;1;mono;;38"))                  # refusé : la liste et le ruban restent
-        assert len(app.liste) == 1 and app.ruban_mm() == 50 and len(avertis) == 1
-        demandes = []
-        monkeypatch.setattr(app, "_demander_ruban_import", lambda r: demandes.append(r) or 50)
-        importer(_csv(tmp_path, "Soude;;;1;mono;;26", "Vapeur;;;1;mono;;50"))
-        assert demandes == [{26: 1, 50: 1}] and [e.nom for e in app.liste] == ["Eau adoucie", "Vapeur"]
-    finally:
-        app._quitter()
-
-
-def test_fenetre_choix_du_ruban(tmp_path, monkeypatch):
-    app = _app_test(tmp_path, monkeypatch)
-    try:
-        def boutons(w):
-            return [w] * (w.winfo_class() == "TButton") + [b for c in w.winfo_children() for b in boutons(c)]
-
-        def cliquer(debut):
-            d = next(w for w in app.winfo_children() if w.winfo_class() == "Toplevel" and w.title() == "Plusieurs rubans")
-            next(b for b in boutons(d) if str(b["text"]).startswith(debut)).invoke()
-        for texte, attendu in (("Ruban 50 mm", 50), ("Annuler", 0)):
-            app.after(100, cliquer, texte)
-            assert app._demander_ruban_import({26: 5, 50: 6}) == attendu
-    finally:
-        app._quitter()
 
 
 def test_marge_3_mm_choisie_conservee(tmp_path, monkeypatch):
@@ -1052,5 +1006,198 @@ def test_marge_3_mm_choisie_conservee(tmp_path, monkeypatch):
         app.v_marge_hb.set("5")
         app._charger_session()
         assert app.v_marge_hb.get() == "3"
+    finally:
+        app._quitter()
+
+
+# --- v2.11 : couleur du ruban, lots et impression guidée --------------------------------
+ENTETE_LOTS = "produit;complement;quantite;referentiel;ruban;couleur\n"
+LISTE_LOTS = ["Soude;L-1;2;mono;50;Verte", "Azote;L-2;1;mono;26;rose", "Eau adoucie;L-3;3;mono;50;vert",
+              "Vapeur;L-4;1;mono;26;VERT", "Air comprimé;L-5;4;mono;26;Rose"]
+
+
+def test_couleur_ecrite_toujours_pareil():
+    from etiquettes.modele import lire_couleur
+    assert {lire_couleur(c) for c in ("Vert", " VERTE ", "vert")} == {"vert"}
+    assert lire_couleur("Bleue-claire") == lire_couleur("bleu_clair") == "bleu clair"
+    assert lire_couleur("Doré") == lire_couleur("DORE") == "dore"
+    assert lire_couleur("bleu fonce") == lire_couleur("Bleue foncée") == "bleu foncé"
+    assert lire_couleur("Fuchsia") == "fuchsia" and lire_couleur("") == lire_couleur(None) == ""
+
+
+def test_lots_regroupes_par_ruban(tmp_path):
+    from etiquettes.lots import organiser
+    etqs, err = lire_csv(_csv(tmp_path, *LISTE_LOTS, entete=ENTETE_LOTS))
+    assert not err
+
+    def resume(charge=None):
+        return [(*lot.cle, [e.complement for e in lot.etiquettes], lot.quantite) for lot in organiser(etqs, charge)]
+    rose, vert26, vert50 = (26, "rose", ["L-2", "L-5"], 5), (26, "vert", ["L-4"], 1), (50, "vert", ["L-1", "L-3"], 5)
+    assert resume() == [rose, vert26, vert50]
+    assert resume((26, "vert")) == [vert26, rose, vert50]            # ruban déjà chargé, puis même hauteur
+    assert resume((50, "vert")) == [vert50, rose, vert26]
+    assert resume((100, "noir")) == resume()
+    assert [lot.suffixe for lot in organiser(etqs)] == ["26mm_rose", "26mm_vert", "50mm_vert"]
+    assert organiser([Etiquette("X"), *etqs])[-1].cle == (0, "")     # sans ruban : en dernier
+
+
+def test_import_melange_range_la_liste(tmp_path, monkeypatch, registre_temp):
+    from etiquettes import gui
+    app = _app_test(tmp_path, monkeypatch)
+    try:
+        f = _csv(tmp_path, *LISTE_LOTS, entete=ENTETE_LOTS)
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(f))
+        app._importer_csv()
+        assert [e.complement for e in app.liste] == ["L-2", "L-5", "L-4", "L-1", "L-3"]
+        assert "3 rubans" in app.v_statut.get() and "3 lots" in app.v_compteur.get()
+        app.tree.selection_set("1")
+        app._deplacer(1)                                              # L-5 (rose) ne passe pas chez les verts
+        assert [e.complement for e in app.liste][:3] == ["L-2", "L-5", "L-4"]
+        app._editer_selection()
+        assert app.ruban_mm() == 26 and app.v_couleur.get() == "rose"
+        app.v_couleur.set("Verte")
+        app._ajouter_ou_maj()
+        assert [e.complement for e in app.liste] == ["L-2", "L-5", "L-4", "L-1", "L-3"]
+        assert app.liste[1].couleur == "vert" and app.tree.selection() == ("1",)
+        app.v_ruban.set("100 mm")
+        app.v_couleur.set("jaune")
+        app.tree.selection_set("0", "1")
+        app._appliquer_ruban()
+        assert [(e.complement, e.ruban_mm, e.couleur) for e in app.liste][-2:] == [("L-2", 100, "jaune"), ("L-5", 100, "jaune")]
+        assert app.liste[-1].hauteur_mm > 80
+        app._sauver_session()
+        avant = [e.to_dict() for e in app.liste]
+        app.liste.clear()
+        app._charger_session()
+        assert [e.to_dict() for e in app.liste] == avant
+    finally:
+        app._quitter()
+
+
+def _attendre(app, condition, delai=8.0):
+    import time
+    fin = time.monotonic() + delai
+    while not condition():
+        assert time.monotonic() < fin, "délai dépassé"
+        app.update()
+        time.sleep(0.01)
+
+
+@pytest.fixture
+def impression_guidee(tmp_path, monkeypatch, registre_temp):
+    """Fenêtre d'impression par lots ouverte depuis la vraie fenêtre Imprimer, avec une fausse TSC."""
+    from etiquettes import dialogues
+    app = _app_test(tmp_path, monkeypatch)
+    ctx = {"envois": [], "sons": [], "file": set(), "panne": None}
+
+    def envoyer(imp, donnees, titre):
+        if ctx["panne"]:
+            raise dialogues.impression.ErreurImpression(ctx["panne"])
+        ctx["envois"].append((titre, donnees))
+        ctx["file"].add(titre)
+    monkeypatch.setattr(dialogues.impression, "disponible", lambda: (True, ""))
+    monkeypatch.setattr(dialogues.impression, "lister_imprimantes", lambda: (["TSC TC210"], "TSC TC210"))
+    monkeypatch.setattr(dialogues.impression, "envoyer_brut", envoyer)
+    monkeypatch.setattr(dialogues.impression, "travail_en_attente", lambda imp, titre: titre in ctx["file"])
+    monkeypatch.setattr(dialogues, "signal_sonore", lambda w, fin=False: ctx["sons"].append(fin))
+    monkeypatch.setattr(dialogues.DialogueLots, "INTERVALLE_MS", 20)
+    app.liste.extend(lire_csv(_csv(tmp_path, *LISTE_LOTS, entete=ENTETE_LOTS))[0])
+    app._rafraichir_liste()
+
+    def ouvrir():
+        d = dialogues.DialogueImpression(app, "liste")
+        assert "3 lot(s)" in d.v_info.get()
+        d._imprimer()
+        return next(w for w in app.winfo_children() if isinstance(w, dialogues.DialogueLots))
+    ctx.update(app=app, ouvrir=ouvrir, dialogues=dialogues)
+    yield ctx
+    app._quitter()
+
+
+def test_impression_guidee_lot_par_lot(impression_guidee):
+    import re
+    c = impression_guidee
+    app, d = c["app"], c["ouvrir"]()
+    attendus = [("Ruban 26 mm — ROSE", b"26"), ("Ruban 26 mm — VERT", b"26"), ("Ruban 50 mm — VERT", b"50")]
+    for i, (titre, largeur) in enumerate(attendus):
+        assert d.etat == "verifier" and d.v_titre.get() == titre and len(c["envois"]) == i  # rien sans validation
+        assert c["sons"] == [False] * (i + 1)
+        d.btn_ok.invoke()
+        _attendre(app, lambda: d.etat == "attente")
+        nom, donnees = c["envois"][i]
+        assert titre in nom and set(re.findall(rb"SIZE ([\d.]+) mm", donnees)) == {largeur}
+        for _ in range(8):
+            app.after(20)
+            app.update()
+        assert d.etat == "attente" and len(c["sons"]) == i + 1        # le lot suivant attend la fin du précédent
+        c["file"].clear()
+        _attendre(app, lambda: d.etat != "attente")
+    assert d.etat == "fini" and c["sons"][-1] is True and "3 lot(s) sur 3" in d.v_consigne.get()
+    assert donnees.count(b"BITMAP") == 5
+    d.btn_ok.invoke()
+    assert app.v_statut.get().startswith("✔") and app.ruban_charge == (50, "vert")
+    d = c["ouvrir"]()                                                 # le ruban resté en place passe en premier
+    assert d.v_titre.get() == "Ruban 50 mm — VERT"
+    d.destroy()
+
+
+def test_impression_guidee_panne_passer_arreter(impression_guidee, monkeypatch):
+    c = impression_guidee
+    app, d = c["app"], c["ouvrir"]()
+    erreurs = []
+    monkeypatch.setattr(c["dialogues"].messagebox, "showerror", lambda *a, **k: erreurs.append(a))
+    c["panne"] = "imprimante éteinte"
+    d.btn_ok.invoke()
+    _attendre(app, lambda: d.etat == "verifier")
+    assert "imprimante éteinte" in erreurs[0][1] and d.i == 0 and not d.faits   # même lot, à relancer
+    c["panne"] = None
+    d.btn_passer.invoke()
+    assert d.v_titre.get() == "Ruban 26 mm — VERT"
+    d.btn_ok.invoke()
+    d._arreter()                                                      # sans effet pendant l'envoi
+    assert d.winfo_exists()
+    _attendre(app, lambda: d.etat == "attente")
+    d.btn_ok.invoke()                                                 # l'opérateur confirme lui-même la fin
+    assert d.etat == "verifier" and d.v_titre.get() == "Ruban 50 mm — VERT"
+    d.btn_arreter.invoke()
+    statut = app.v_statut.get()
+    assert len(c["envois"]) == 1 and "1 lot(s) sur 3" in statut
+    assert "26 mm — ROSE" in statut and "50 mm — VERT" in statut      # ce qui reste à imprimer est dit
+
+
+def test_file_windows_travail_fini(monkeypatch):
+    import sys
+    import types
+
+    from etiquettes import impression
+    faux = types.SimpleNamespace(OpenPrinter=lambda n: 1, ClosePrinter=lambda h: None, EnumJobs=lambda *a: travaux)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "win32print", faux)
+    for statut, attendu in ((0, True), (0x10, True), (0x80, False), (0x100, False)):
+        travaux = [{"pDocument": "lot 1", "Status": statut}]
+        assert impression.travail_en_attente("TSC", "lot 1") is attendu
+    assert impression.travail_en_attente("TSC", "autre") is False
+
+    def refus(nom):
+        raise OSError("accès refusé")
+    faux.OpenPrinter = refus
+    assert impression.travail_en_attente("TSC", "lot 1") is None      # inconnu : ne pas conclure que c'est fini
+
+
+def test_ligne_en_modification_suivie(tmp_path, monkeypatch, registre_temp):
+    from etiquettes import gui
+    app = _app_test(tmp_path, monkeypatch)
+    try:
+        app.liste.append(Etiquette("Eau", complement="à modifier", ruban_mm=50, couleur="vert"))
+        app._rafraichir_liste()
+        app.tree.selection_set("0")
+        app._editer_selection()
+        f = _csv(tmp_path, *LISTE_LOTS, entete=ENTETE_LOTS)
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(f))
+        app._importer_csv()                                           # 3 lignes en 26 mm passent devant
+        assert app.index_edition == 3 and "ligne 4" in app.btn_ajouter.cget("text")
+        app.v_complement.set("modifié")
+        app._ajouter_ou_maj()
+        assert sorted(e.complement for e in app.liste) == ["L-1", "L-2", "L-3", "L-4", "L-5", "modifié"]
     finally:
         app._quitter()

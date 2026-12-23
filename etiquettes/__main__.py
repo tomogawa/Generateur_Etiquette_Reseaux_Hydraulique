@@ -69,17 +69,15 @@ def _cmd_generer(a: argparse.Namespace) -> int:
 
 def _cmd_lot(a: argparse.Namespace) -> int:
     from .lot import lire_csv, rubans_du_csv
+    from .lots import organiser
     from .rendu_pdf import generer_pdf_unitaire, generer_planche
 
     rubans = rubans_du_csv(a.csv)
     if a.ruban and rubans and a.ruban not in rubans:
         raise ValueError(f"Aucune ligne pour un ruban de {a.ruban} mm (fichier : {', '.join(map(str, rubans))} mm).")
-    if len(rubans) > 1 and not a.ruban:
-        raise ValueError(f"Le fichier mélange plusieurs rubans : ajoutez --ruban {' ou --ruban '.join(map(str, rubans))}.")
-    ruban = a.ruban or next(iter(rubans), 0)
     etqs, erreurs = lire_csv(a.csv, {"referentiel": a.referentiel, "hauteur_mm": a.hauteur, "marge_hb": a.marge_hb,
                                      "qr_contenu": a.qr_contenu, "style_fleche": a.fleche},
-                             prefixe_auto=a.prefixe, ruban=ruban or None)
+                             prefixe_auto=a.prefixe, ruban=a.ruban)
     for err in erreurs:
         print("ERREUR", err, file=sys.stderr)
     if not etqs:
@@ -89,8 +87,11 @@ def _cmd_lot(a: argparse.Namespace) -> int:
     if doublons(etqs):
         print("ATTENTION identifiants QR en double :", ", ".join(doublons(etqs)), file=sys.stderr)
     if sortie.suffix.lower() == ".prn":
-        _ecrire_tspl(etqs, sortie, a, ruban)
-        print(f"{sortie.resolve()} — fichier TSPL, {sum(e.quantite for e in etqs)} étiquette(s)")
+        lots = organiser(etqs)  # un fichier par ruban à charger
+        for lot in lots:
+            f = sortie if len(lots) == 1 else sortie.with_name(f"{sortie.stem}_{lot.suffixe}{sortie.suffix}")
+            _ecrire_tspl(lot.etiquettes, f, a, lot.ruban_mm)
+            print(f"{f.resolve()} — fichier TSPL, {lot.titre}, {lot.quantite} étiquette(s)")
     elif a.unitaire:
         generer_pdf_unitaire(etqs, sortie, a.marge_hb, a.marge_gd)
         print(f"{sortie.resolve()} — {sum(e.quantite for e in etqs)} page(s)")
@@ -190,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     l.add_argument("--referentiel", choices=list(refs["referentiels"]), default="iso20560")
     l.add_argument("--hauteur", type=float, default=50)
     l.add_argument("--ruban", type=int, choices=RUBANS_MM,
-                   help="ruban continu (mm) : hauteur calculée ; si le CSV en mélange plusieurs, celui à générer")
+                   help="ruban continu (mm) : hauteur calculée ; si le CSV en mélange plusieurs, ne garder que celui-ci")
     l.add_argument("--prefixe", default="RH-", help="préfixe des identifiants QR automatiques")
     l.add_argument("--qr-contenu", default="{id}", help="modèle de contenu QR par défaut")
     _options_sortie(l)

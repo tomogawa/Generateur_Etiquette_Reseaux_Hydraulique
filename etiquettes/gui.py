@@ -13,7 +13,8 @@ from PIL import ImageTk
 
 from . import __version__, registre
 from .dialogues import DialogueEnregistre, DialogueImpression, Icones, ouvrir_dossier
-from .lot import ecrire_csv, lire_csv, rubans_du_csv
+from .lot import ecrire_csv, lire_csv
+from .lots import organiser, titre_ruban
 from .mise_en_page import couleur_texte, mettre_en_page
 from .modele import (
     ALIGNEMENTS,
@@ -30,6 +31,7 @@ from .modele import (
     charger_referentiels,
     couleur_groupe,
 )
+from .modele import lire_couleur
 from .modele import nombre as lire_nombre
 from .pictos import picto
 from .rendu_image import exporter_png, rendre_image
@@ -86,6 +88,7 @@ class Application(tk.Tk):
         self.referentiels = self.refs["referentiels"]
         self.liste: list[Etiquette] = []
         self.index_edition: int | None = None
+        self._en_edition: Etiquette | None = None  # la ligne modifiée, retrouvée si la liste est réorganisée
         self.dernier_fichier: Path | None = None
         self._apercu_job: str | None = None
         self._img_apercu = None
@@ -178,6 +181,8 @@ class Application(tk.Tk):
         self.v_fleche = tk.StringVar(value=STYLES_FLECHE["separee"])
         self.v_hauteur = tk.StringVar(value="50")
         self.v_ruban = tk.StringVar(value=RUBAN_LIBRE)
+        self.v_couleur = tk.StringVar()
+        self.ruban_charge: tuple | None = None  # (hauteur, couleur) du dernier lot imprimé
         self.v_largeur_min = tk.StringVar(value="0")
         self.v_quantite = tk.StringVar(value="1")
         self.v_pictos = {p: tk.BooleanVar(value=False) for p in PICTOS}
@@ -383,12 +388,17 @@ class Application(tk.Tk):
         self._champ(p, 2, "Hauteur", dims, "Hauteur de l'étiquette (10 à 300 mm).\n"
                     "Largeur min. : impose une zone d'identification minimale (0 = automatique).")
 
-        cb_r = ttk.Combobox(p, textvariable=self.v_ruban, state="readonly",
+        rub = ttk.Frame(p, style="Panneau.TFrame")
+        cb_r = ttk.Combobox(rub, textvariable=self.v_ruban, state="readonly", width=20,
                             values=[RUBAN_LIBRE, *(f"{r} mm" for r in RUBANS_MM)])
         cb_r.bind("<<ComboboxSelected>>", lambda _: self._choisir_ruban())
-        self._champ(p, 3, "Hauteur du ruban", cb_r, "Ruban continu chargé dans l'imprimante.\n"
-                    "Règle la hauteur de l'étiquette, la largeur du rouleau et la rotation à 90° ;\n"
-                    "la longueur est calculée automatiquement.")
+        cb_r.pack(side="left")
+        ttk.Label(rub, text="  couleur").pack(side="left")
+        ttk.Combobox(rub, textvariable=self.v_couleur, width=11,
+                     values=["", *charger_referentiels().get("couleurs_ruban", {})]).pack(side="left", padx=4)
+        self._champ(p, 3, "Hauteur du ruban", rub, "Ruban continu à charger pour cette étiquette : hauteur et couleur.\n"
+                    "La hauteur règle la taille de l'étiquette ; la longueur est calculée automatiquement.\n"
+                    "La liste est regroupée par ruban : l'impression s'arrête à chaque changement.")
         for v in (self.v_ref, self.v_marge_hb):  # le contour et les marges changent la place disponible
             v.trace_add("write", lambda *_: self._hauteur_du_ruban())
 
@@ -582,12 +592,14 @@ class Application(tk.Tk):
         barre.pack(fill="x", pady=(0, 6))
         for txt, cmd, bulle in [
             ("Importer CSV…", self._importer_csv, "Colonnes : nom ou produit ; formule ; complement ; groupe ;\n"
-                                                   "pictos ; sens ; hauteur ; quantite ; referentiel ; ruban\n"
-                                                   "La colonne ruban (26, 50 ou 100) règle la hauteur du ruban."),
+                                                   "pictos ; sens ; hauteur ; quantite ; referentiel ; ruban ; couleur\n"
+                                                   "ruban (26, 50 ou 100) et couleur : le ruban à charger."),
             ("Exporter CSV…", self._exporter_csv, "Enregistre la liste (ouvrable dans Excel)"),
             ("Dupliquer", self._dupliquer, None), ("Supprimer", self._supprimer, "Touche Suppr"),
             ("▲", lambda: self._deplacer(-1), "Monter"), ("▼", lambda: self._deplacer(1), "Descendre"),
             ("Vider", self._vider, None),
+            ("Appliquer le ruban", self._appliquer_ruban, "Donne aux lignes sélectionnées la hauteur et la couleur de ruban\n"
+                                                          "choisies dans le formulaire"),
         ]:
             b = ttk.Button(barre, text=txt, command=cmd, style="Outil.TButton", width=2 if len(txt) == 1 else len(txt))
             b.pack(side="left", padx=(0, 4))
@@ -619,7 +631,8 @@ class Application(tk.Tk):
 
         colonnes = [("nom", "Fluide / désignation", 200), ("formule", "Formule", 90), ("complement", "Complément", 160),
                     ("groupe", "Groupe", 140), ("pictos", "Pictos", 140), ("sens", "Sens", 50),
-                    ("hauteur", "H (mm)", 60), ("quantite", "Qté", 45), ("ident", "ID QR", 95), ("ref", "Référentiel", 90)]
+                    ("hauteur", "H (mm)", 60), ("quantite", "Qté", 45), ("ruban", "Ruban", 60), ("couleur", "Couleur", 80),
+                    ("ident", "ID QR", 95), ("ref", "Référentiel", 90)]
         cadre = ttk.Frame(f, style="Panneau.TFrame")
         cadre.pack(fill="both", expand=True)
         self.tree = ttk.Treeview(cadre, columns=[c[0] for c in colonnes], show="headings", selectmode="extended")
@@ -629,6 +642,7 @@ class Application(tk.Tk):
                              stretch=cle in ("nom", "complement"))
         sb = ttk.Scrollbar(cadre, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
+        self.tree.tag_configure("lot_pair", background="#EAF2FD")  # un lot sur deux : on voit où le ruban change
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
         self.tree.bind("<Double-1>", lambda _: self._editer_selection())
@@ -681,21 +695,32 @@ class Application(tk.Tk):
             h = self._hauteur_du_ruban()
             if h:
                 self._statut(f"Ruban de {ruban:g} mm : hauteur d'étiquette {h:g} mm, longueur calculée.", C_OK)
-                self._proposer_hauteur_liste()
+                sans = [e for e in self.liste if not e.ruban_mm] if self.index_edition is None else []
+                if sans and messagebox.askyesno(
+                        "Hauteur du ruban", f"{len(sans)} ligne(s) de la liste n'ont pas de ruban défini.\n\n"
+                        f"Les préparer pour ce ruban de {ruban:g} mm ?", parent=self):
+                    self._mettre_sur_ruban(sans)
         self._sauver_session()
 
-    def _proposer_hauteur_liste(self) -> None:
-        """Propose de mettre les lignes de la liste à la hauteur du ruban choisi."""
-        if not self.ruban_mm():
+    def _mettre_sur_ruban(self, etiquettes: list[Etiquette]) -> bool:
+        """Donne à ces lignes le ruban et la couleur du formulaire, et la hauteur qui remplit ce ruban."""
+        hauteurs = {ref: self._hauteur_du_ruban(ref) for ref in {e.referentiel for e in etiquettes}}
+        if self.ruban_mm() and not all(hauteurs.values()):
+            return False  # marges trop grandes : message déjà affiché, aucune ligne changée
+        for e in etiquettes:
+            e.ruban_mm, e.couleur = int(self.ruban_mm()), lire_couleur(self.v_couleur.get())
+            e.hauteur_mm = hauteurs[e.referentiel] or e.hauteur_mm
+        self._rafraichir_liste()
+        return True
+
+    def _appliquer_ruban(self) -> None:
+        sel = [self.liste[i] for i in self._selection()]
+        if not sel:
+            messagebox.showinfo("Appliquer le ruban", "Sélectionnez une ou plusieurs lignes de la liste, puis choisissez la "
+                                "hauteur et la couleur du ruban dans le formulaire.", parent=self)
             return
-        cibles = {ref: self._hauteur_du_ruban(ref) for ref in {e.referentiel for e in self.liste}}
-        a_changer = [e for e in self.liste if cibles[e.referentiel] and abs(e.hauteur_mm - cibles[e.referentiel]) > 1]
-        if a_changer and messagebox.askyesno(
-                "Hauteur du ruban", f"{len(a_changer)} ligne(s) de la liste n'ont pas la hauteur qui remplit le ruban "
-                f"de {self.ruban_mm():g} mm.\n\nLes ajuster ?", parent=self):
-            for e in a_changer:
-                e.hauteur_mm = cibles[e.referentiel]
-            self._rafraichir_liste()
+        if self._mettre_sur_ruban(sel):
+            self._statut(f"{len(sel)} ligne(s) : {titre_ruban(self.ruban_mm(), lire_couleur(self.v_couleur.get()))}.", C_OK)
 
     def synchroniser_ruban(self) -> None:
         """Après la fenêtre Imprimer : le choix du ruban suit la largeur de rouleau et la rotation utilisées."""
@@ -746,6 +771,8 @@ class Application(tk.Tk):
             style_fleche=next((k for k, v in STYLES_FLECHE.items() if v == self.v_fleche.get()), "separee"),
             texte_libre=self.v_texte_libre.get(),
             alignement=next((k for k, v in ALIGNEMENTS.items() if v == self.v_alignement.get()), "centre"),
+            ruban_mm=int(self.ruban_mm()),
+            couleur=self.v_couleur.get(),
         )
         if brouillon:
             e.hauteur_mm = min(300.0, max(10.0, e.hauteur_mm))
@@ -760,6 +787,10 @@ class Application(tk.Tk):
         self.v_formule.set(e.formule)
         self.v_complement.set(e.complement)
         self.v_groupe.set(self.groupes.get(e.groupe, self.groupes["autre_liquide"]))
+        if e.ruban_mm != self.ruban_mm():  # sinon, garder une largeur de rouleau réglée à la main
+            self.v_ruban.set(f"{e.ruban_mm} mm" if e.ruban_mm else RUBAN_LIBRE)
+            self._regler_impression_ruban()
+        self.v_couleur.set(e.couleur)
         self.v_ref.set(self.referentiels[e.referentiel]["nom"])
         self.v_sens.set(e.sens)
         self.v_hauteur.set(f"{e.hauteur_mm:g}")
@@ -855,12 +886,26 @@ class Application(tk.Tk):
 
     # -------------------------------------------------------------------- liste
     def _rafraichir_liste(self, selection: int | None = None) -> None:
+        """Range la liste par ruban puis l'affiche ; ``selection`` suit sa ligne si elle change de place."""
+        choisie = self.liste[selection] if selection is not None and 0 <= selection < len(self.liste) else None
+        lots = organiser(self.liste)
+        self.liste[:] = [e for lot in lots for e in lot.etiquettes]
+        selection = next((i for i, e in enumerate(self.liste) if e is choisie), None)
+        if self.index_edition is not None:
+            self.index_edition = next((i for i, e in enumerate(self.liste) if e is self._en_edition), None)
+            if self.index_edition is None:  # ligne supprimée entre-temps
+                self._annuler_edition()
+            else:
+                self.btn_ajouter.configure(text=f"Mettre à jour la ligne {self.index_edition + 1}")
+        rang_lot = {lot.cle: i for i, lot in enumerate(lots)}
         self.tree.delete(*self.tree.get_children())
         for i, e in enumerate(self.liste):
             self.tree.insert("", "end", iid=str(i), values=(
                 e.libelle if (e.nom or e.texte_libre) else f"(QR seul) {e.legende.replace('|', ' ')}".strip(), e.formule, e.complement, self.groupes.get(e.groupe, e.groupe),
                 " ".join(PICTOS[p][0] for p in e.pictos), ("▦ QR" if e.type == "qr" else {"droite": "→", "gauche": "←", "double": "↔", "aucun": "—"}[e.sens]),
-                f"{e.hauteur_mm:g}", e.quantite, e.identifiant if e.avec_qr else "", e.referentiel))
+                f"{e.hauteur_mm:g}", e.quantite, f"{e.ruban_mm} mm" if e.ruban_mm else "—", e.couleur or "—",
+                e.identifiant if e.avec_qr else "", e.referentiel),
+                tags=("lot_pair",) if rang_lot[e.ruban_mm, e.couleur] % 2 else ())
         if selection is not None and 0 <= selection < len(self.liste):
             self.tree.selection_set(str(selection))
             self.tree.see(str(selection))
@@ -868,6 +913,7 @@ class Application(tk.Tk):
             self._sauver_session()  # sauvegarde automatique à chaque modification de la liste
         n = sum(e.quantite for e in self.liste)
         self.v_compteur.set(f"{len(self.liste)} ligne(s) — {n} étiquette(s) à imprimer"
+                            + (f" en {len(lots)} lots (un par ruban)" if len(lots) > 1 else "") +
                             "   ·   double-clic pour modifier une ligne")
 
     def _ajouter_ou_maj(self) -> None:
@@ -880,10 +926,10 @@ class Application(tk.Tk):
         if not self._verifier_conflits(e, self.index_edition):
             return
         if self.index_edition is not None:
-            self.liste[self.index_edition] = e
+            self.liste[self.index_edition] = self._en_edition = e
             idx = self.index_edition
             self._annuler_edition()
-            self._statut(f"Ligne {idx + 1} mise à jour.", C_OK)
+            self._statut(f"« {e.libelle} » mis à jour.", C_OK)
         else:
             self.liste.append(e)
             idx = len(self.liste) - 1
@@ -902,13 +948,14 @@ class Application(tk.Tk):
         if not sel:
             return
         self.index_edition = sel[0]
+        self._en_edition = self.liste[sel[0]]
         self._remplir_formulaire(self.liste[sel[0]])
         self.btn_ajouter.configure(text=f"Mettre à jour la ligne {sel[0] + 1}")
         self.btn_annuler.pack(side="left", padx=4)
         self._statut("Mode modification : Échap pour annuler.")
 
     def _annuler_edition(self) -> None:
-        self.index_edition = None
+        self.index_edition = self._en_edition = None
         self.btn_ajouter.configure(text="Ajouter à la liste  ⤓")
         self.btn_annuler.pack_forget()
 
@@ -930,6 +977,9 @@ class Application(tk.Tk):
             return
         i, j = sel[0], sel[0] + d
         if 0 <= j < len(self.liste):
+            if (self.liste[i].ruban_mm, self.liste[i].couleur) != (self.liste[j].ruban_mm, self.liste[j].couleur):
+                self._statut("La liste est rangée par ruban : une ligne se déplace seulement parmi celles du même ruban.")
+                return
             self.liste[i], self.liste[j] = self.liste[j], self.liste[i]
             self._rafraichir_liste(j)
 
@@ -944,72 +994,24 @@ class Application(tk.Tk):
                                             filetypes=[("CSV", "*.csv"), ("Tous", "*.*")])
         if not chemin:
             return
-        defauts = {"referentiel": self._cle_ref(), "sens": self.v_sens.get(), "hauteur_mm": self.v_hauteur.get() or 50}
+        defauts = {"referentiel": self._cle_ref(), "sens": self.v_sens.get(), "hauteur_mm": self.v_hauteur.get() or 50,
+                    "ruban": self.ruban_mm()}
         defauts["qr_contenu"] = self.v_qr_contenu.get().strip() or "{id}"
-        vider = False
         try:
             defauts["marge_hb"] = self.marges()[0]
-            rubans = rubans_du_csv(chemin)
-            ruban = next(iter(rubans), 0)
-            if len(rubans) > 1:
-                ruban = self._demander_ruban_import(rubans)
-                if not ruban:
-                    return
-            if ruban and self.liste and ruban != self.ruban_mm():
-                vider = messagebox.askyesnocancel(
-                    "Changement de ruban", f"Ce fichier est prévu pour un ruban de {ruban} mm, et la liste contient déjà "
-                    f"{len(self.liste)} ligne(s) préparée(s) pour un autre réglage.\n\nVider la liste avant l'import ?",
-                    parent=self)
-                if vider is None:
-                    return
-            etqs, erreurs = lire_csv(chemin, defauts, prefixe_auto=self.v_prefixe.get(), ruban=ruban or None)
+            etqs, erreurs = lire_csv(chemin, defauts, prefixe_auto=self.v_prefixe.get())
         except (OSError, ValueError) as exc:
             messagebox.showerror("Import impossible", str(exc), parent=self)
             return
-        if etqs and vider:
-            self.liste.clear()
-            self._annuler_edition()
-        anciennes = len(self.liste)
         self.liste.extend(etqs)
-        if etqs and ruban:
-            self.v_ruban.set(f"{ruban} mm")
-            self._regler_impression_ruban()
-            self._hauteur_du_ruban()
         self._rafraichir_liste()
-        if anciennes or not ruban:  # les lignes du fichier sont déjà à la bonne hauteur
-            self._proposer_hauteur_liste()
         if erreurs:
             messagebox.showwarning("Import partiel", f"{len(etqs)} ligne(s) importée(s), {len(erreurs)} ignorée(s) :\n\n"
                                    + "\n".join(erreurs[:15]) + ("\n…" if len(erreurs) > 15 else ""), parent=self)
+        n = len(organiser(etqs))
         self._statut(f"{len(etqs)} ligne(s) importée(s) depuis {Path(chemin).name}."
-                     + (f" Ruban réglé sur {ruban} mm." if etqs and ruban else ""), C_OK if not erreurs else C_ERREUR)
-
-    def _demander_ruban_import(self, rubans: dict[int, int]) -> int:
-        """Fichier mélangeant plusieurs rubans : lequel importer ? (0 = annuler)"""
-        choix = [0]
-        d = tk.Toplevel(self)
-        d.title("Plusieurs rubans")
-        d.configure(bg=C_FOND)
-        d.transient(self)
-        d.resizable(False, False)
-        cadre = ttk.Frame(d, style="Panneau.TFrame", padding=16)
-        cadre.pack(padx=10, pady=10)
-        ttk.Label(cadre, justify="left", text="Ce fichier contient des étiquettes pour plusieurs rubans.\n"
-                  "Une liste s'imprime sur un seul ruban : lequel importer maintenant ?").pack(anchor="w", pady=(0, 10))
-
-        def choisir(r: int) -> None:
-            choix[0] = r
-            d.destroy()
-        for r, n in rubans.items():
-            ttk.Button(cadre, text=f"Ruban {r} mm — {n} ligne(s)", command=lambda r=r: choisir(r)).pack(fill="x", pady=2)
-        ttk.Button(cadre, text="Annuler", command=d.destroy).pack(anchor="e", pady=(10, 0))
-        d.bind("<Escape>", lambda _: d.destroy())
-        d.update_idletasks()
-        d.geometry(f"+{self.winfo_rootx() + 80}+{self.winfo_rooty() + 80}")
-        d.grab_set()
-        d.focus_set()
-        self.wait_window(d)
-        return choix[0]
+                     + (f" {n} rubans différents : l'impression se fera en lots." if n > 1 else ""),
+                     C_OK if not erreurs else C_ERREUR)
 
     def _exporter_csv(self) -> None:
         if not self.liste:
@@ -1017,7 +1019,7 @@ class Application(tk.Tk):
         chemin = filedialog.asksaveasfilename(parent=self, defaultextension=".csv", initialdir=self.v_dossier.get(),
                                               initialfile="liste_etiquettes.csv", filetypes=[("CSV", "*.csv")])
         if chemin:
-            ecrire_csv(self.liste, chemin, self.ruban_mm())
+            ecrire_csv(self.liste, chemin)
             self._statut(f"Liste enregistrée : {chemin}", C_OK)
 
     def _enregistrer_catalogue(self) -> None:
@@ -1199,7 +1201,8 @@ class Application(tk.Tk):
         for cle, var in (("format", self.v_format), ("orientation", self.v_orientation), ("mode", self.v_mode),
                          ("dossier", self.v_dossier), ("hauteur", self.v_hauteur), ("sens", self.v_sens),
                          ("prefixe", self.v_prefixe), ("qr_contenu", self.v_qr_contenu),
-                         ("marge_hb", self.v_marge_hb), ("marge_gd", self.v_marge_gd), ("fleche", self.v_fleche)):
+                         ("marge_hb", self.v_marge_hb), ("marge_gd", self.v_marge_gd), ("fleche", self.v_fleche),
+                         ("couleur", self.v_couleur)):
             if reglages.get(cle):
                 var.set(reglages[cle])
         if str(reglages.get("marge_hb", "")).strip() in ("3", "3.0") and _version(s.get("version")) < (2, 6):
@@ -1208,6 +1211,7 @@ class Application(tk.Tk):
             self.v_ref.set(self.referentiels[reglages["referentiel"]]["nom"])
         self.v_traits.set(reglages.get("traits", True))
         self.imprimante_preferee = reglages.get("imprimante")
+        self.ruban_charge = tuple(reglages.get("ruban_charge") or ()) or None
         self.reglages_impression = reglages.get("impression") or {}
         self.synchroniser_ruban()
         self.v_optimiser.set(reglages.get("optimiser", False))
@@ -1238,7 +1242,8 @@ class Application(tk.Tk):
                              "optimiser": self.v_optimiser.get(), "prefixe": self.v_prefixe.get(),
                              "qr_contenu": self.v_qr_contenu.get(), "imprimante": self.imprimante_preferee,
                              "marge_hb": self.v_marge_hb.get(), "marge_gd": self.v_marge_gd.get(),
-                             "fleche": self.v_fleche.get(),
+                             "fleche": self.v_fleche.get(), "couleur": self.v_couleur.get(),
+                             "ruban_charge": self.ruban_charge,
                              "impression": self.reglages_impression},
                 "liste": [e.to_dict() for e in self.liste],
             }, ensure_ascii=False, indent=1), encoding="utf-8")

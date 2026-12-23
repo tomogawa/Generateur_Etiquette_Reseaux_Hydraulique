@@ -1,6 +1,6 @@
-# Générateur d'étiquettes — Réseaux hydrauliques (v2.10)
+# Générateur d'étiquettes — Réseaux hydrauliques (v2.11)
 
-> 📘 **Débutant ? Suivez la procédure pas à pas illustrée : [Procedure_utilisation_v2.10.pdf](Procedure_utilisation_v2.10.pdf).**
+> 📘 **Débutant ? Suivez la procédure pas à pas illustrée : [Procedure_utilisation_v2.11.pdf](Procedure_utilisation_v2.11.pdf).**
 >
 > Rapport d'audit de conception et corrections : voir [AUDIT.md](AUDIT.md).
 
@@ -10,6 +10,16 @@ code couleur par famille de fluide, **sens d'écoulement**, nom + formule chimiq
 **PNG 300 dpi**, et génération **par lot** sur planches A4/A3 avec traits de coupe.
 
 ![Interface](docs/capture_interface.png)
+
+## Nouveautés de la v2.11
+
+- **Une seule liste pour tous les rubans** : chaque étiquette porte la hauteur (`ruban`) et la **couleur** (`couleur`)
+  de son ruban, dans le CSV comme dans le formulaire. La liste est rangée par hauteur puis par couleur.
+- **Impression guidée, un lot par ruban** : le logiciel demande de vérifier la taille et la couleur du ruban chargé,
+  imprime le lot, **émet un son**, demande de changer le ruban et attend la validation avant le lot suivant. Le ruban
+  déjà en place passe en premier.
+- « Appliquer le ruban » change le ruban et la couleur des lignes sélectionnées.
+- Fichiers `.prn` : un par ruban (`liste_26mm_vert.prn`), depuis le logiciel comme en ligne de commande.
 
 ## Nouveautés de la v2.10
 
@@ -147,6 +157,10 @@ envoie directement à l'imprimante choisie, **en taille réelle (100 %)** :
 - **Ruban continu (usage courant)** : choisissez « Hauteur du ruban » dans le formulaire ; largeur du rouleau et
   rotation 90° sont alors préréglées. En *Auto*, une étiquette de moins de 108 mm n'est pas pivotée et serait
   réduite pour tenir en travers du ruban.
+- **Plusieurs rubans** : la liste est imprimée en lots, un par hauteur et couleur de ruban. Rien ne part à l'imprimante
+  sans validation du ruban par l'opérateur ; « Passer ce lot » et « Arrêter » restent possibles, et le bilan rappelle les
+  lots non imprimés. La fin d'un lot est déduite de la file d'attente Windows : attendre l'arrêt réel de l'imprimante
+  avant de changer le ruban. Les planches A4/A3 et le PDF ne sont pas découpés en lots.
 - **Rotation** : *Auto* pivote seulement les étiquettes plus larges que la tête d'impression
   (108 mm sur TSC TC210), *90°* les pivote toutes.
 - Nombre de copies ; l'imprimante et les réglages sont mémorisés.
@@ -222,7 +236,8 @@ décodage automatique (ZXing et OpenCV) ; un test le contrôle si `zxing-cpp` es
 python -m etiquettes generer --produit "Acide sulfurique" --complement "96 % — L-101" --sens droite -o H2SO4.pdf
 python -m etiquettes generer --nom "Eau glacée" --formule H2O --groupe eau --hauteur 26 -o eg.png
 python -m etiquettes lot exemples/lot_exemple.csv -o planche.pdf --format A3 --optimiser
-python -m etiquettes lot liste.csv -o ruban26.prn --ruban 26           # ruban continu (TSC)
+python -m etiquettes lot liste.csv -o liste.prn                    # rubans (TSC) : un .prn par hauteur et couleur
+python -m etiquettes lot liste.csv -o ruban26.prn --ruban 26       # seulement les lignes de ce ruban
 python -m etiquettes lot fichier.csv -o rouleau.pdf --unitaire     # une étiquette par page
 python -m etiquettes generer --type qr --nom "Vanne V-204" --legende "Consigner avant intervention" \
        --qr-contenu "https://gmao.monsite.fr/eq/{id}" -o V-204.pdf      # identifiant auto
@@ -234,22 +249,24 @@ python -m etiquettes catalogue
 
 ### Format CSV (lot)
 
-> 📄 Note pratique illustrée : [Note_CSV_liste_impression_v2.10.pdf](Note_CSV_liste_impression_v2.10.pdf) ·
-> fiche express d'une page : [Fiche_import_impression_v2.10.pdf](Fiche_import_impression_v2.10.pdf) ·
+> 📄 Note pratique illustrée : [Note_CSV_liste_impression_v2.11.pdf](Note_CSV_liste_impression_v2.11.pdf) ·
+> fiche express d'une page : [Fiche_import_impression_v2.11.pdf](Fiche_import_impression_v2.11.pdf) ·
 > modèle à remplir : [exemples/modele_liste_impression.csv](exemples/modele_liste_impression.csv)
 
 En-tête obligatoire, séparateur `;` ou `,` détecté, UTF-8 ou Windows-1252 (Excel) :
 
 ```
-produit;formule;complement;groupe;pictos;sens;hauteur;quantite;referentiel;ruban
-Acide sulfurique;;96 % — L-101;;;droite;;2;mono;50
-Eau glacée;H2O;Départ 7 °C;eau;;droite;;3;mono;50
-Acide chlorhydrique;;33 %;;GHS05|GHS07;droite;;1;mono;50
+produit;formule;complement;groupe;pictos;sens;hauteur;quantite;referentiel;ruban;couleur
+Acide sulfurique;;96 % — L-101;;;droite;;2;mono;26;orange
+Eau glacée;H2O;Départ 7 °C;eau;;droite;;3;mono;50;vert
+Acide chlorhydrique;;33 %;;GHS05|GHS07;droite;;1;mono;26;orange
 ```
 
 - `produit` (ou `nom`) : si le produit est au catalogue, les colonnes vides sont complétées.
 - `ruban` (facultatif) : hauteur du ruban continu, `26`, `50` ou `100`. Laisser alors `hauteur` vide : elle est calculée,
-  marges comprises. Une liste s'imprime sur un seul ruban : préparer un fichier par hauteur.
+  marges comprises. Un même fichier peut mélanger les rubans ; chaque ligne doit alors indiquer le sien.
+- `couleur` (facultatif) : couleur du ruban à charger (`vert`, `rose`, `bleu clair`…). Elle sert à former les lots et ne
+  change pas le dessin. Les couleurs connues sont dans `referentiels.json` (`couleurs_ruban`) ; les autres sont acceptées.
 - `hauteur` : en mm, de 10 à 300 ; vide = adaptée au ruban du fichier, sinon à celui choisi dans le logiciel.
 - `pictos` : codes `GHS01`…`GHS09` ou noms, séparés par `|`.
 - `sens` : `droite`, `gauche`, `double`, `aucun`. `groupe` : voir `referentiels.json`.
@@ -269,18 +286,19 @@ etiquettes/
 ├── rendu_image.py    aperçu écran + export PNG
 ├── pictos.py         chargement/cache des pictogrammes
 ├── lot.py            import/export CSV
+├── lots.py           regroupement des étiquettes par ruban (hauteur et couleur)
 ├── registre.py       registre des identifiants QR uniques
 ├── impression.py     impression directe (Windows / CUPS) au format calculé
 ├── texte_riche.py    texte libre enrichi : balisage, analyse, conversion
 ├── editeur_riche.py  éditeur de texte enrichi de l'interface
 ├── tspl.py           langage TSC (TSPL) : découpe, support, densité, fichiers .prn
-├── dialogues.py      fenêtres Imprimer et Fichier enregistré
+├── dialogues.py      fenêtres Imprimer, Impression par lots et Fichier enregistré
 ├── ui_commun.py      éléments d'interface partagés (info-bulles, ouverture de fichiers)
 ├── gui.py            interface Tkinter
 ├── __main__.py       ligne de commande
 ├── data/             catalogue.json, referentiels.json
 └── assets/           pictogrammes, police Liberation Sans (OFL), icône
-Procedure_utilisation_v2.10.pdf  procédure illustrée pour débutant
+Procedure_utilisation_v2.11.pdf  procédure illustrée pour débutant
 tests/                tests automatiques (python -m pytest)
 archive/legacy_latex/ ancienne version LaTeX (référence)
 ```
