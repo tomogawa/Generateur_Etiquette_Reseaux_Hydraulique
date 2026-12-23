@@ -11,6 +11,11 @@ code couleur par famille de fluide, **sens d'écoulement**, nom + formule chimiq
 
 ![Interface](docs/capture_interface.png)
 
+## Nouveautés de la v2.13.2
+
+- **Solvants inflammables** (acétone, éthanol, méthanol, isopropanol) : ruban **marron** par défaut au lieu de violet, par
+  rapprochement avec les liquides inflammables de la NF X08-100 (fond marron clair).
+
 ## Nouveautés de la v2.13
 
 - **Eaux** : Eau brute, Eau industrielle et Eau de ville au catalogue ; ruban **vert** par défaut pour toutes les eaux.

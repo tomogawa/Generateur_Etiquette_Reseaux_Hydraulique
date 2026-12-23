@@ -1232,12 +1232,13 @@ def test_couleur_habituelle_du_ruban(tmp_path):
     lignes = ["Acide chlorhydrique;26;", "Acide chlorhydrique;26;vert", "Soude;26;Rose", "Peroxyde d'hydrogène;26;",
               "Acétone;26;", "Réseau sprinkler;50;", "Azote;26;", "Saumure;26;"]
     etqs, err = lire_csv(_csv(tmp_path, *lignes, entete="produit;ruban;couleur\n"))
-    assert not err and [e.couleur for e in etqs] == ["violet", "vert", "violet", "violet", "violet", "rouge", "", "vert"]
+    assert not err and [e.couleur for e in etqs] == ["violet", "vert", "violet", "violet", "marron", "rouge", "", "vert"]
     assert not lire_csv(_csv(tmp_path, "Soude;", entete="produit;ruban\n"))[0][0].couleur   # pas de ruban : pas de couleur
     for p in charger_catalogue():  # tout produit dangereux non gazeux est imprimé sur le ruban de la chimie
         if p["pictos"] and p["groupe"] not in ("gaz", "gaz_inflammable", "extinction"):
             from etiquettes.modele import couleur_ruban_habituelle
-            assert couleur_ruban_habituelle(p["groupe"], p) == "violet", p
+            assert couleur_ruban_habituelle(p["groupe"], p) == (
+                "marron" if p["groupe"] == "liquide_inflammable" else "violet"), p
 
 
 def test_eaux_vertes_et_caloporteurs(tmp_path):

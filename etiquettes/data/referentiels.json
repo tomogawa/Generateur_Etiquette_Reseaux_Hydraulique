@@ -23,7 +23,7 @@
     "ocre": "#C58F3D", "gris": "#9CA3AF", "noir": "#1F2937", "transparent": ""
   },
   "couleurs_ruban_synonymes": {"bleu clair": "bleu ciel", "rose": "violet"},
-  "couleurs_ruban_groupes": {"acide": "violet", "base": "violet", "liquide_inflammable": "violet", "extinction": "rouge",
+  "couleurs_ruban_groupes": {"acide": "violet", "base": "violet", "liquide_inflammable": "marron", "extinction": "rouge",
                              "eau": "vert", "caloporteur_chaud": "orange", "caloporteur_froid": "bleu"},
 
   "referentiels": {
