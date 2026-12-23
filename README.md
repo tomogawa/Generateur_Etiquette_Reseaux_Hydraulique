@@ -203,7 +203,7 @@ décodage automatique (ZXing et OpenCV) ; un test le contrôle si `zxing-cpp` es
 ```bash
 python -m etiquettes generer --produit "Acide sulfurique" --complement "96 % — L-101" --sens droite -o H2SO4.pdf
 python -m etiquettes generer --nom "Eau glacée" --formule H2O --groupe eau --hauteur 26 -o eg.png
-python -m etiquettes lot exemples/lot_exemple.csv -o planche.pdf --format A4 --optimiser
+python -m etiquettes lot exemples/lot_exemple.csv -o planche.pdf --format A3 --optimiser
 python -m etiquettes lot fichier.csv -o rouleau.pdf --unitaire     # une étiquette par page
 python -m etiquettes generer --type qr --nom "Vanne V-204" --legende "Consigner avant intervention" \
        --qr-contenu "https://gmao.monsite.fr/eq/{id}" -o V-204.pdf      # identifiant auto
