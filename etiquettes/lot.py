@@ -6,8 +6,8 @@ Colonnes reconnues (en-tête obligatoire, ordre libre, séparateur ; ou , détec
     type ; qr ; identifiant ; qr_contenu ; legende          (colonnes QR, facultatives)
 
 - ``ruban`` : hauteur du ruban continu, 26, 50 ou 100 (mm). La ``hauteur`` vide est alors celle qui remplit
-  ce ruban. ``couleur`` : couleur de ce ruban ; vide = violet pour la
-  chimie, rouge pour l'incendie. Un même fichier peut mélanger les rubans : l'impression les
+  ce ruban. ``couleur`` : couleur de ce ruban ; vide = couleur
+  habituelle de la famille (``couleurs_ruban_groupes``). Un même fichier peut mélanger les rubans : l'impression les
   regroupe en lots (voir ``lots.py``).
 - ``produit`` peut remplacer ``nom`` : les champs vides sont alors complétés
   depuis le catalogue (formule, groupe, pictos).

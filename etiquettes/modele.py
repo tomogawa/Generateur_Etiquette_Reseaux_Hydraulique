@@ -400,7 +400,8 @@ def chercher_produit(nom: str) -> dict | None:
 
 
 def couleur_ruban_habituelle(groupe: str, produit: dict | None = None) -> str:
-    """Couleur de ruban d'un produit quand rien n'est précisé : violet pour la chimie, rouge pour l'incendie."""
+    """Couleur de ruban d'un produit quand rien n'est précisé : violet pour la chimie, vert pour les eaux,
+    rouge ou bleu pour les caloporteurs chauds ou froids, rouge pour l'incendie."""
     return lire_couleur((produit or {}).get("couleur")
                         or charger_referentiels().get("couleurs_ruban_groupes", {}).get(groupe, ""))
 

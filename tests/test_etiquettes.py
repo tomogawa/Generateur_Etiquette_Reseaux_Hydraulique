@@ -979,7 +979,7 @@ def test_modele_fourni_deux_rubans():
     from etiquettes.lot import rubans_du_csv
     f = Path(__file__).parents[1] / "exemples" / "modele_liste_impression.csv"
     etqs, err = lire_csv(f)
-    assert not err and rubans_du_csv(f) == {26: 3, 50: 2} and {e.couleur for e in etqs} == {"violet", "vert"} and sum(e.quantite for e in etqs) == 12
+    assert not err and rubans_du_csv(f) == {26: 3, 50: 2} and {e.couleur for e in etqs} == {"violet", "vert", "gris"} and sum(e.quantite for e in etqs) == 12
 
 
 def test_ligne_de_commande_ruban(tmp_path, registre_temp, capsys):
@@ -1224,20 +1224,29 @@ def test_eaux_sans_h2o_et_noms_abreges(tmp_path):
     etqs, err = lire_csv(_csv(tmp_path, "EDI;1;mono;26", "eup;1;mono;26", "Eau osmosée;1;mono;26", "Concentrat;1;mono;26",
                               "Diluat;1;mono;26", entete="produit;quantite;referentiel;ruban\n"))
     assert not err and [(e.nom, e.formule, e.groupe, e.couleur) for e in etqs] == [
-        ("Eau déionisée", "EDI", "eau", ""), ("Eau ultrapure", "EUP", "eau", ""), ("Eau osmosée", "", "eau", ""),
-        ("Concentrat", "", "eau", ""), ("Diluat", "", "eau", "")]
+        ("Eau déionisée", "EDI", "eau", "vert"), ("Eau ultrapure", "EUP", "eau", "vert"), ("Eau osmosée", "", "eau", "vert"),
+        ("Concentrat", "", "eau", "vert"), ("Diluat", "", "eau", "vert")]
 
 
 def test_couleur_habituelle_du_ruban(tmp_path):
     lignes = ["Acide chlorhydrique;26;", "Acide chlorhydrique;26;vert", "Soude;26;Rose", "Peroxyde d'hydrogène;26;",
               "Acétone;26;", "Réseau sprinkler;50;", "Azote;26;", "Saumure;26;"]
     etqs, err = lire_csv(_csv(tmp_path, *lignes, entete="produit;ruban;couleur\n"))
-    assert not err and [e.couleur for e in etqs] == ["violet", "vert", "violet", "violet", "violet", "rouge", "", ""]
+    assert not err and [e.couleur for e in etqs] == ["violet", "vert", "violet", "violet", "violet", "rouge", "", "vert"]
     assert not lire_csv(_csv(tmp_path, "Soude;", entete="produit;ruban\n"))[0][0].couleur   # pas de ruban : pas de couleur
     for p in charger_catalogue():  # tout produit dangereux non gazeux est imprimé sur le ruban de la chimie
         if p["pictos"] and p["groupe"] not in ("gaz", "gaz_inflammable", "extinction"):
             from etiquettes.modele import couleur_ruban_habituelle
             assert couleur_ruban_habituelle(p["groupe"], p) == "violet", p
+
+
+def test_eaux_vertes_et_caloporteurs(tmp_path):
+    noms = ["Eau brute", "Eau industrielle", "Eau de ville", "Eau chaude", "Eau mitigée", "Eau froide", "Eau glacée"]
+    etqs, err = lire_csv(_csv(tmp_path, *(f"{n};50;" for n in noms), "Eau glacée;50;eau", "Boucle X;50;caloporteur_froid",
+                              entete="produit;ruban;groupe\n"))
+    assert not err and [e.couleur for e in etqs] == ["vert"] * 3 + ["rouge"] * 2 + ["bleu"] * 4
+    assert not any(e.formule for e in etqs)
+    assert [e.groupe for e in etqs][3:7] == ["caloporteur_chaud"] * 2 + ["caloporteur_froid"] * 2
 
 
 def test_signaux_incendie(tmp_path):
@@ -1263,13 +1272,15 @@ def test_choix_du_produit_couleur_et_sens(tmp_path, monkeypatch, registre_temp):
             return app.v_couleur.get(), app.v_sens.get()
         app.v_sens.set("double")
         assert choisir("Acide chlorhydrique") == ("violet", "double")
-        assert choisir("Eau ultrapure") == ("", "double")
+        assert choisir("Eau ultrapure") == ("vert", "double")
+        assert choisir("Eau glacée") == ("bleu", "double")
         assert choisir("Extincteur") == ("rouge", "aucun")
         assert choisir("Alarme incendie") == ("rouge", "aucun")
         app.v_sens.set("gauche")
         assert choisir("Azote") == ("", "gauche")                     # sens changé à la main : gardé
         app.v_sens.set("double")
-        app.v_couleur.set("vert")
+        app.v_couleur.set("jaune")
+        assert choisir("Azote") == ("jaune", "double")                # pas de couleur habituelle : choix gardé
         assert choisir("Eau déionisée") == ("vert", "double") and app.v_formule.get() == "EDI"
     finally:
         app._quitter()

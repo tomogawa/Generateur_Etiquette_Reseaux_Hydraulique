@@ -147,13 +147,13 @@ def note_csv():
         tableau([entete,
                  ["Acide sulfurique", "", "96 % — L-101", "", "", "droite", "", "2", "mono", "26", "violet"],
                  ["Eau déminéralisée", "", "Départ", "", "", "droite", "", "4", "mono", "50", "vert"],
-                 ["Eau glacée", "", "Départ 7 °C", "eau", "", "droite", "", "3", "mono", "50", "vert"],
+                 ["Condensats", "", "Retour", "vapeur", "", "droite", "", "3", "mono", "50", "gris"],
                  ["Acide chlorhydrique", "", "33 %", "", "GHS05|GHS07", "droite", "", "1", "mono", "26", "violet"]],
                 [15.5, 9.8, 13.8, 9.2, 9, 7.5, 9.6, 10, 12.2, 7.6, 9], clair=True),
         Spacer(1, 5),
         p("Avec le **ruban**, laissez la **hauteur** vide : le logiciel la calcule. Pour un produit du **catalogue** (lignes 1, "
           "2 et 4 de l'exemple), laissez vides la formule, le groupe et les pictos : le logiciel les remplit. Pour un **autre "
-          "produit** (l'eau glacée), remplissez au moins le groupe vous-même."),
+          "produit** (les condensats), remplissez au moins le groupe vous-même."),
         *encadre("Attention", "Le tableur transforme certaines saisies : 1/2 ou 12-5 deviennent des dates, 0012 devient 12. "
                  "Pour les garder telles quelles, tapez une **apostrophe** devant : '1/2, '12-5, '0012. Elle ne sera pas imprimée."),
         p("3. Enregistrer", H2),
@@ -164,11 +164,11 @@ def note_csv():
         p("Seule la colonne **produit** est indispensable. L'ordre des colonnes est libre, mais leurs titres doivent être "
           "écrits comme ci-dessous."),
         tableau([["Colonne", "Ce qu'il faut écrire", "Si la case est vide"],
-                 ["**produit** (ou nom)", "Le nom à imprimer, par exemple Acide sulfurique", "Ligne refusée"],
+                 ["**produit** (ou nom)", "Le nom à imprimer, par exemple Acide sulfurique. **EDI** et **EUP** sont reconnus", "Ligne refusée"],
                  ["**formule**", "H2SO4 : les petits chiffres se placent seuls", "Reprise du catalogue"],
                  ["**complement**", "Concentration, n° de ligne, pression…", "Rien n'est imprimé"],
-                 ["**groupe**", "La famille du fluide, qui donne la couleur : voir la liste ci-dessous",
-                  "Repris du catalogue, sinon « Autres liquides »"],
+                 ["**groupe**", "Famille du fluide : voir la liste ci-dessous",
+                  "Catalogue, sinon autre_liquide"],
                  ["**pictos**", "GHS01 à GHS09, séparés par une barre : GHS05|GHS07. Équipements incendie : F001 à F006. "
                   "Pour n'en mettre aucun, écrivez **aucun**",
                   "Repris du catalogue"],
@@ -177,28 +177,27 @@ def note_csv():
                   "Celui des autres lignes, sinon réglage affiché dans le logiciel"],
                  ["**couleur**", "Couleur du ruban à charger : blanc, jaune, jaune orangé, orange, rouge, violet, bleu, bleu ciel, vert, "
                   "marron, ocre, gris, noir ou transparent. Elle ne change pas l'impression",
-                  "Violet pour la chimie, rouge pour l'incendie ; sinon demandée à l'impression"],
+                  "Celle de la famille : voir ci-dessous"],
                  ["**hauteur**", "**Laissez vide pour imprimer sur ruban.** Sinon, un nombre en mm, de 10 à 300",
                   "Hauteur adaptée au ruban"],
                  ["**quantite**", "Nombre d'exemplaires, de 1 à 1000", "1"],
                  ["**referentiel**", "iso20560, nfx08100 ou mono", "Réglage affiché dans le logiciel"]], [15, 41, 28]),
-        *encadre("Un seul fichier pour tous les rubans", "Mettez toutes vos étiquettes dans le même fichier, dans n'importe quel "
-                 "ordre : le logiciel les regroupe par hauteur et par couleur de ruban. Si le fichier contient plusieurs "
-                 "hauteurs, chaque ligne doit indiquer la sienne.", False),
-        p("Les groupes de fluide", H2),
-        p("À recopier exactement, **en minuscules** et sans accent :"),
+        *encadre("Un seul fichier pour tous les rubans", "L'ordre des lignes est libre : le logiciel les regroupe par ruban. "
+                 "S'il y a plusieurs hauteurs, indiquez-la partout.", False),
+        p("Les groupes de fluide (à recopier exactement, en minuscules et sans accent)", H2),
         tableau([["À écrire", "Fluide", "À écrire", "Fluide"],
                  ["**eau**", "Eau", "**acide**", "Acides"],
                  ["**vapeur**", "Vapeur, condensats chauds", "**base**", "Bases (soude, potasse…)"],
                  ["**air**", "Air comprimé", "**liquide_inflammable**", "Solvants, alcools"],
                  ["**gaz**", "Azote, CO2, argon…", "**huile**", "Huiles, combustibles liquides"],
                  ["**gaz_inflammable**", "Hydrogène, méthane, propane…", "**autre_liquide**", "Autres liquides"],
-                 ["**extinction**", "Réseaux et équipements incendie", "", ""]], [17, 26, 20, 24]),
-        *encadre("Noms abrégés reconnus", "**EDI** donne « Eau déionisée » avec EDI dessous, **EUP** donne « Eau ultrapure » avec "
-                 "EUP dessous. **Concentrat**, **Diluat** et les réseaux incendie (sprinkler, RIA, colonne sèche…) sont aussi "
-                 "au catalogue.", False),
-        *encadre("Attention", "Une case **pictos** vide ne veut pas dire « aucun symbole » : pour un produit du catalogue, ses "
-                 "symboles sont ajoutés. Vérifiez-les toujours avec la section 2 de la FDS."),
+                 ["**extinction**", "Réseaux et équipements incendie", "**caloporteur_chaud**", "Eau chaude, mitigée, chauffage"],
+                 ["**caloporteur_froid**", "Eau froide, eau glacée", "", ""]], [17, 26, 20, 24]),
+        *encadre("Couleur du ruban si la case est vide", "**Vert** : eaux. **Violet** : acides, bases, solvants et autres produits "
+                 "chimiques du catalogue. **Rouge** : incendie et caloporteur chaud. **Bleu** : caloporteur froid. Autres "
+                 "familles : couleur demandée à l'impression.", False),
+        *encadre("Attention", "Case **pictos** vide : les symboles du catalogue sont ajoutés. Vérifiez-les toujours avec la "
+                 "section 2 de la FDS."),
         PageBreak(),
         p("C. Importer le fichier dans le logiciel", H1),
         image("note_liste.png", LARGEUR - 4),
@@ -220,7 +219,7 @@ def note_csv():
                  ["Un **son**, puis **Changez le ruban**", "Une fois l'imprimante arrêtée, chargez le ruban demandé, puis validez. "
                   "Rien ne s'imprime avant."]], [30, 54]),
         *encadre("Astuce", "Testez d'abord avec le modèle, sans rien changer. Vous devez obtenir **5 lignes et 12 étiquettes**, "
-                 "comme sur l'image, en 2 lots : 26 mm violet et 50 mm vert.", False),
+                 "comme sur l'image, en 3 lots : 26 mm violet, 50 mm gris et 50 mm vert.", False),
         *encadre("Attention", "L'import **ajoute** les lignes à la suite. N'importez pas deux fois le même fichier : les étiquettes "
                  "seraient en double. Cliquez sur **Vider** (repère 5) une fois la liste imprimée."),
         PageBreak(),

@@ -1,6 +1,6 @@
-# Générateur d'étiquettes — Réseaux hydrauliques (v2.12)
+# Générateur d'étiquettes — Réseaux hydrauliques (v2.13)
 
-> 📘 **Débutant ? Suivez la procédure pas à pas illustrée : [Procedure_utilisation_v2.12.pdf](Procedure_utilisation_v2.12.pdf).**
+> 📘 **Débutant ? Suivez la procédure pas à pas illustrée : [Procedure_utilisation_v2.13.pdf](Procedure_utilisation_v2.13.pdf).**
 >
 > Rapport d'audit de conception et corrections : voir [AUDIT.md](AUDIT.md).
 
@@ -10,6 +10,14 @@ code couleur par famille de fluide, **sens d'écoulement**, nom + formule chimiq
 **PNG 300 dpi**, et génération **par lot** sur planches A4/A3 avec traits de coupe.
 
 ![Interface](docs/capture_interface.png)
+
+## Nouveautés de la v2.13
+
+- **Eaux** : Eau brute, Eau industrielle et Eau de ville au catalogue ; ruban **vert** par défaut pour toutes les eaux.
+- **Fluides caloporteurs**, distincts des eaux : Eau chaude et Eau mitigée (`caloporteur_chaud`, ruban **rouge**), Eau
+  froide et Eau glacée (`caloporteur_froid`, ruban **bleu**). C'est un usage courant, pas la NF X08-100 : elle classe ces
+  fluides dans l'eau (fond vert-jaune), avec un anneau orangé-gris (chaud) ou violet (froid), et réserve le fond
+  rouge-orangé à l'incendie. Les référentiels en couleur gardent donc le vert.
 
 ## Nouveautés de la v2.12
 
@@ -250,7 +258,7 @@ décodage automatique (ZXing et OpenCV) ; un test le contrôle si `zxing-cpp` es
 
 ```bash
 python -m etiquettes generer --produit "Acide sulfurique" --complement "96 % — L-101" --sens droite -o H2SO4.pdf
-python -m etiquettes generer --nom "Eau glacée" --groupe eau --hauteur 26 -o eg.png
+python -m etiquettes generer --produit "Eau glacée" --hauteur 26 -o eg.png
 python -m etiquettes lot exemples/lot_exemple.csv -o planche.pdf --format A3 --optimiser
 python -m etiquettes lot liste.csv -o liste.prn                    # rubans (TSC) : un .prn par hauteur et couleur
 python -m etiquettes lot liste.csv -o ruban26.prn --ruban 26       # seulement les lignes de ce ruban
@@ -265,8 +273,8 @@ python -m etiquettes catalogue
 
 ### Format CSV (lot)
 
-> 📄 Note pratique illustrée : [Note_CSV_liste_impression_v2.12.pdf](Note_CSV_liste_impression_v2.12.pdf) ·
-> fiche express d'une page : [Fiche_import_impression_v2.12.pdf](Fiche_import_impression_v2.12.pdf) ·
+> 📄 Note pratique illustrée : [Note_CSV_liste_impression_v2.13.pdf](Note_CSV_liste_impression_v2.13.pdf) ·
+> fiche express d'une page : [Fiche_import_impression_v2.13.pdf](Fiche_import_impression_v2.13.pdf) ·
 > modèle à remplir : [exemples/modele_liste_impression.csv](exemples/modele_liste_impression.csv)
 
 En-tête obligatoire, séparateur `;` ou `,` détecté, UTF-8 ou Windows-1252 (Excel) :
@@ -274,7 +282,7 @@ En-tête obligatoire, séparateur `;` ou `,` détecté, UTF-8 ou Windows-1252 (E
 ```
 produit;formule;complement;groupe;pictos;sens;hauteur;quantite;referentiel;ruban;couleur
 Acide sulfurique;;96 % — L-101;;;droite;;2;mono;26;violet
-Eau glacée;;Départ 7 °C;eau;;droite;;3;mono;50;vert
+Condensats;;Retour;vapeur;;droite;;3;mono;50;gris
 Acide chlorhydrique;;33 %;;GHS05|GHS07;droite;;1;mono;26;violet
 ```
 
@@ -283,7 +291,8 @@ Acide chlorhydrique;;33 %;;GHS05|GHS07;droite;;1;mono;26;violet
   marges comprises. Un même fichier peut mélanger les rubans ; chaque ligne doit alors indiquer le sien.
 - `couleur` (facultatif) : couleur du ruban à charger (`vert`, `bleu ciel`, `jaune orangé`…). Elle sert à former les lots et ne
   change pas le dessin. Les 14 couleurs du catalogue sont dans `referentiels.json` (`couleurs_ruban`) ; une
-  autre est acceptée, mais signalée à l'import. Vide, avec un `ruban` : violet pour la chimie, rouge pour l'incendie.
+  autre est acceptée, mais signalée à l'import. Vide, avec un `ruban` : couleur habituelle de
+  la famille (`couleurs_ruban_groupes`).
 - `hauteur` : en mm, de 10 à 300 ; vide = adaptée au ruban du fichier, sinon à celui choisi dans le logiciel.
 - `pictos` : codes `GHS01`…`GHS09`, signaux incendie `F001`…`F006` ou noms, séparés par `|`.
 - `sens` : `droite`, `gauche`, `double`, `aucun`. `groupe` : voir `referentiels.json`.
@@ -315,7 +324,7 @@ etiquettes/
 ├── __main__.py       ligne de commande
 ├── data/             catalogue.json, referentiels.json
 └── assets/           pictogrammes, police Liberation Sans (OFL), icône
-Procedure_utilisation_v2.12.pdf  procédure illustrée pour débutant
+Procedure_utilisation_v2.13.pdf  procédure illustrée pour débutant
 tests/                tests automatiques (python -m pytest)
 archive/legacy_latex/ ancienne version LaTeX (référence)
 ```

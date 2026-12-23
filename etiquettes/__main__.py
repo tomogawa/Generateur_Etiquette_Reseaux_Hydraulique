@@ -4,7 +4,7 @@ Exemples ::
 
     python -m etiquettes                                   # interface graphique
     python -m etiquettes generer --produit "Acide sulfurique" --sens droite -o H2SO4.pdf
-    python -m etiquettes generer --nom "Eau glacée" --groupe eau --complement "Départ" -o eg.png
+    python -m etiquettes generer --produit "Eau glacée" --complement "Départ" -o eg.png
     python -m etiquettes lot exemples/lot_exemple.csv -o planche.pdf --format A4
     python -m etiquettes catalogue
 """

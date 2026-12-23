@@ -3,6 +3,8 @@
 
   "groupes": {
     "eau":                 "Eau (brute, adoucie, osmosée, déionisée, ultrapure...)",
+    "caloporteur_chaud":   "Fluide caloporteur chaud (eau chaude, mitigée...)",
+    "caloporteur_froid":   "Fluide caloporteur froid (eau froide, glacée...)",
     "vapeur":              "Vapeur d'eau / condensats chauds",
     "air":                 "Air comprimé / air de service",
     "gaz":                 "Gaz ininflammables (N₂, CO₂, Ar...)",
@@ -21,7 +23,8 @@
     "ocre": "#C58F3D", "gris": "#9CA3AF", "noir": "#1F2937", "transparent": ""
   },
   "couleurs_ruban_synonymes": {"bleu clair": "bleu ciel", "rose": "violet"},
-  "couleurs_ruban_groupes": {"acide": "violet", "base": "violet", "liquide_inflammable": "violet", "extinction": "rouge"},
+  "couleurs_ruban_groupes": {"acide": "violet", "base": "violet", "liquide_inflammable": "violet", "extinction": "rouge",
+                             "eau": "vert", "caloporteur_chaud": "rouge", "caloporteur_froid": "bleu"},
 
   "referentiels": {
     "iso20560": {
@@ -33,6 +36,8 @@
       "separateur": true,
       "couleurs": {
         "eau":                 {"couleur": "#237F52", "ref": "vert (≈ RAL 6032)"},
+        "caloporteur_chaud":   {"couleur": "#237F52", "ref": "vert (≈ RAL 6032), famille eau"},
+        "caloporteur_froid":   {"couleur": "#237F52", "ref": "vert (≈ RAL 6032), famille eau"},
         "vapeur":              {"couleur": "#969992", "ref": "gris (≈ RAL 7004) — à confirmer"},
         "air":                 {"couleur": "#154889", "ref": "bleu (≈ RAL 5005)"},
         "gaz":                 {"couleur": "#969992", "ref": "gris (≈ RAL 7004)"},
@@ -55,6 +60,8 @@
       "separateur": true,
       "couleurs": {
         "eau":                 {"couleur": "#6E9F3A", "ref": "vert-jaune"},
+        "caloporteur_chaud":   {"couleur": "#6E9F3A", "ref": "vert-jaune, famille eau (état chaud : anneau orangé-gris)"},
+        "caloporteur_froid":   {"couleur": "#6E9F3A", "ref": "vert-jaune, famille eau (état froid : anneau violet moyen)"},
         "vapeur":              {"couleur": "#A5A8A6", "ref": "gris clair (alu)"},
         "air":                 {"couleur": "#6FA6D6", "ref": "bleu clair"},
         "gaz":                 {"couleur": "#F0A01E", "ref": "jaune-orangé moyen"},
